@@ -119,6 +119,28 @@ Full setup: [`.claude/skills/project-showcase/README.md`](.claude/skills/project
 
 ---
 
+## Projects
+
+### `fantasy-roast` — Weekly Sleeper League Roast
+
+Pulls a week of results, lineups, and transactions from the Sleeper fantasy football
+API, computes everything worth making fun of — points left on the bench, the worst
+start/sit decision, FAAB overpays, who lost with a winning lineup sitting on their
+bench — and has Claude write the weekly roast. Runs on a Tuesday-morning GitHub
+Actions cron and commits the result.
+
+```bash
+cd fantasy-roast
+pip install -r requirements.txt
+export SLEEPER_LEAGUE_ID=... ANTHROPIC_API_KEY=...
+python -m sleeper_roast --facts-only   # see the material, no API call
+python -m sleeper_roast                # write the roast
+```
+
+Full setup: [`fantasy-roast/README.md`](fantasy-roast/README.md)
+
+---
+
 ## Installing Skills
 
 ### All skills at once (global)

@@ -1,0 +1,98 @@
+name: Weekly fantasy roast
+
+on:
+  schedule:
+    # Tuesdays at 15:00 UTC — 10am ET in winter, 11am ET during daylight time.
+    # Monday Night Football is long over by then.
+    - cron: "0 15 * * 2"
+  workflow_dispatch:
+    inputs:
+      week:
+        description: "Week to roast (blank = most recently completed week)"
+        required: false
+        type: string
+      tone:
+        description: "How spicy"
+        required: false
+        default: brutal
+        type: choice
+        options: [mild, medium, brutal]
+
+concurrency:
+  group: weekly-roast
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  roast:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: fantasy-roast
+    env:
+      SLEEPER_CACHE_DIR: ${{ github.workspace }}/.sleeper-cache
+
+    steps:
+      - name: Only run during the NFL season
+        id: season
+        run: |
+          month=$(date -u +%m)
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          elif [ "$month" = "09" ] || [ "$month" = "10" ] || [ "$month" = "11" ] \
+            || [ "$month" = "12" ] || [ "$month" = "01" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Offseason — skipping."
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          fi
+        working-directory: .
+
+      - uses: actions/checkout@v4
+        if: steps.season.outputs.run == 'true'
+
+      - uses: actions/setup-python@v5
+        if: steps.season.outputs.run == 'true'
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: fantasy-roast/requirements.txt
+
+      - name: Cache the NFL player map
+        if: steps.season.outputs.run == 'true'
+        uses: actions/cache@v4
+        with:
+          path: ${{ github.workspace }}/.sleeper-cache
+          key: sleeper-players-${{ github.run_id }}
+          restore-keys: sleeper-players-
+
+      - name: Install dependencies
+        if: steps.season.outputs.run == 'true'
+        run: pip install -r requirements.txt
+
+      - name: Generate the roast
+        if: steps.season.outputs.run == 'true'
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          SLEEPER_LEAGUE_ID: ${{ vars.SLEEPER_LEAGUE_ID }}
+        run: |
+          python -m sleeper_roast \
+            --tone "${{ inputs.tone || 'brutal' }}" \
+            --out-dir roasts \
+            --save-facts \
+            ${{ inputs.week && format('--week {0}', inputs.week) || '' }}
+
+      - name: Commit the roast
+        if: steps.season.outputs.run == 'true'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add roasts
+          if git diff --staged --quiet; then
+            echo "Nothing new to commit."
+          else
+            git commit -m "Add fantasy roast for the latest week"
+            git push
+          fi
