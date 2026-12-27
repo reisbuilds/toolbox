@@ -15,6 +15,8 @@ Three layers, kept separate so each can change alone:
 | Taste | `studio.md` | the studio's voice, credit and standing preferences |
 | Craft | `packs/` | how to do one kind of work well |
 
+**The project's own rules come first.** Before the first dispatch, read its `CLAUDE.md` or Claude project instructions. Anything particular to a client, audience or community lives there, not in this harness, and it wins over `studio.md` and the packs. It never switches off a gate; that takes a waiver.
+
 `H` below means `python3 <this skill's folder>/scripts/harness.py`. Read `studio.md` before the first dispatch.
 
 ## 1. Find or start the project
@@ -32,7 +34,6 @@ Every project has a folder: `project.md` (the only source of truth), `harness.js
 |---|---|
 | `product-ui` | apps, sites, dashboards, design systems, anything with states and flows |
 | `brand-social` | visual systems, social templates, Canva kits, client decks |
-| `community-jewish` | adds to `brand-social` for synagogues, day schools, camps and Jewish nonprofits |
 | `story-deck` | documentation, case studies and decks about finished work |
 
 If nothing fits, use the closest pack, say so, and note what was missing. To add a pack, copy the shape of an existing one: When, Kickoff, Build, Craft, Check by eye, Rollout.
@@ -65,6 +66,7 @@ If a note pulls against the locked Intent, ask the creative director before rout
 ```
 Act as the <Role>. Read <skill folder>/roles/<role>.md and <skill folder>/studio.md, then <skill folder>/packs/<pack>.md.
 Project: <DIR>/project.md (read it, never write it).
+Project rules: <path to CLAUDE.md, or the rules themselves if they live in a Claude project>. These win over the studio file and the pack.
 Round <n> · <route> · asks <A-xx> · may change <deliverables>
 Under review: <deliverable>: <what it is and how it fits with the others>
 Round folder: <DIR>/rounds/<nn>. Harness: <H>
@@ -123,4 +125,4 @@ Show the work itself, not a description of it. Batch questions into one AskUserQ
 
 ## 6. Learn
 
-When the creative director corrects something, decide where it belongs: this project (Standing preferences), this kind of work (`packs/`), or everything (`studio.md`). If it reaches past this project, say so in one line and offer to update the harness. If a script could have caught it, propose a gate check rather than another instruction.
+When the creative director corrects something, decide where it belongs: this project (Standing preferences), this client or community (the project's own rules), this kind of work (`packs/`), or everything (`studio.md`). If it reaches past this project, say so in one line and offer to update the harness. If a script could have caught it, propose a gate check rather than another instruction.

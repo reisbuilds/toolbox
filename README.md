@@ -58,10 +58,11 @@ Just describe the work: "Start a design project for this app", "Here are the cli
 |---|---|
 | `product-ui` | apps, sites, dashboards, design systems |
 | `brand-social` | visual systems, social templates, Canva kits, client decks |
-| `community-jewish` | adds to `brand-social` for synagogues, day schools, camps, nonprofits |
 | `story-deck` | documentation, case studies, decks |
 
 New kind of work? Copy a pack in `packs/` and change it. The process stays the same.
+
+Anything particular to one client, audience or community belongs in that project's own rules (`CLAUDE.md` or Claude project instructions). The harness reads those first, and they win over the studio file and the packs.
 
 ### What the gate measures
 
