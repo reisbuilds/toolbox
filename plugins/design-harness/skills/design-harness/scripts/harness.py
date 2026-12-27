@@ -4,6 +4,7 @@
   harness.py init    DIR --name "Client" [--packs product-ui,story-deck]
   harness.py status  DIR
   harness.py open    DIR --route light --asks A-01,A-02 [--touches deck,flyer]
+  harness.py choose  DIR --direction B --by NAME [--note "their words"]   the creative director's pick
   harness.py gate    DIR              run every check; write gate.md in the round folder
   harness.py submit  DIR              gate + required files + verdict; then "in review"
   harness.py lock    DIR --by NAME    lock the Intent, once the creative director approves it
@@ -20,9 +21,9 @@ TEMPLATES = HERE.parent / "templates"
 ROUTES = {
     "quick": [],
     "light": ["brief.md", "maker.md", "verifier.md"],
-    "full": ["brief.md", "maker.md", "verifier.md", "amplifier.md"],
+    "full": ["brief.md", "directions.md", "maker.md", "verifier.md", "amplifier.md"],
     "feedback": ["brief.md", "maker.md", "verifier.md", "amplifier.md"],
-    "kickoff": ["brief.md", "amplifier.md"],
+    "kickoff": ["brief.md", "directions.md", "amplifier.md"],
     "rollout": ["amplifier.md", "verifier.md"],
     "audit": ["verifier.md"],
 }
@@ -42,6 +43,10 @@ class Stop(Exception):
 
 def today():
     return datetime.date.today().isoformat()
+
+
+def file_hash(path):
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()[:12]
 
 
 # ---------- project.md ----------
@@ -148,7 +153,7 @@ class Project:
         self.state_file.parent.mkdir(exist_ok=True)
         self.state_file.write_text(json.dumps(self.state, indent=2) + "\n")
         s = self.state
-        crew = [f.split(".")[0].replace("brief", "thought partner") for f in ROUTES[s["route"]]] or ["orchestrator"]
+        crew = [f.split(".")[0].replace("brief", "thought partner") for f in ROUTES[s["route"]] if f != "directions.md"] or ["orchestrator"]
         self.doc.replace("Round state", f"Round {s['round']} · {s['route']} · asks [{', '.join(s['asks']) or 'none'}] · "
                                         f"crew [{', '.join(crew)}] · {s['status']}")
         self.doc.save()
@@ -156,6 +161,27 @@ class Project:
     @property
     def round_dir(self):
         return self.dir / "rounds" / f"{self.state['round']:02d}"
+
+    def directions(self):
+        """The options in directions.md, as {"A": "name"}. None if the file isn't there."""
+        f = self.round_dir / "directions.md"
+        if not f.exists():
+            return None
+        found = re.findall(r"^## ([A-Z])[:.] *(\S.*)$", f.read_text(), re.M)
+        if not 2 <= len(found) <= 3 or len({k for k, _ in found}) != len(found):
+            raise Stop("directions.md needs two or three options, each under its own heading like '## A: Name'.")
+        return {k: v.strip() for k, v in found}
+
+    def awaiting_choice(self):
+        """Why the round can't go on until a person picks a direction, or None. Small rounds never ask."""
+        options, choice = self.directions(), self.state.get("choice")
+        if options is None:
+            return "directions.md is missing: write two or three directions" if "directions.md" in ROUTES[self.state["route"]] else None
+        if not choice:
+            return "no direction has been chosen; show the creative director the options"
+        if choice["options"] != file_hash(self.round_dir / "directions.md"):
+            return "directions.md changed after the choice; ask again"
+        return None
 
     @property
     def deliverables(self):
@@ -509,6 +535,12 @@ def cmd_status(a):
     for r in p.doc.asks():
         if not r["Status"].lower().startswith(("done", "declined")):
             print(f"  {r['ID']} [{r['Status']}] {r['From']}: {r['Their words']}")
+    if s["status"] == "in progress":
+        c, wait = s.get("choice"), p.awaiting_choice()
+        if wait:
+            print(f"  waiting: {wait}")
+        elif c:
+            print(f"Direction {c['direction']}: {c['name']} (chosen by {c['by']})")
     g = p.round_dir / "gate.json"
     if s["status"] != "closed" and g.exists():
         g = json.loads(g.read_text())
@@ -557,8 +589,32 @@ def show(rep, gid):
     print(f"Gate {rep.result} · id {gid} · " + ", ".join(f"{rep.count(l)} {l}" for l in ("fail", "unchecked", "look", "warn", "waived", "pass")))
 
 
+def cmd_choose(a):
+    p = Project(a.dir)
+    if p.state["status"] != "in progress":
+        raise Stop(f"Round {p.state['round']} is {p.state['status']}; a direction is chosen while a round is in progress.")
+    options = p.directions()
+    if options is None:
+        raise Stop("There's no directions.md in the round folder to choose from.")
+    pick = a.direction.strip().upper()
+    if pick not in options:
+        raise Stop(f"'{a.direction}' isn't one of {', '.join(options)}.")
+    before = p.state.get("choice")
+    p.state["choice"] = {"direction": pick, "name": options[pick], "by": a.by, "on": today(), "note": a.note,
+                         "options": file_hash(p.round_dir / "directions.md")}
+    rest = ", ".join(f"{k}: {v}" for k, v in options.items() if k != pick)
+    line = (f"- {today()}: round {p.state['round']}, {a.by} {'changed to' if before else 'chose'} {pick}: {options[pick]}."
+            + (f" \"{a.note}\"" if a.note else "") + f" Not chosen: {rest}.")
+    p.doc.replace("Decisions", (p.doc.section("Decisions") or "").rstrip("\n") + "\n" + line)
+    p.save_state()
+    print(f"Direction {pick}: {options[pick]}. Logged under Decisions. Now it can be built.")
+
+
 def cmd_gate(a):
     p = Project(a.dir)
+    wait = p.awaiting_choice() if p.state["status"] != "closed" else None
+    if wait:
+        raise Stop(f"The gate can't run yet: {wait}.")
     rep, gid = run_gate(p)
     show(rep, gid)
     print(f"Full report: {p.round_dir / 'gate.md'}")
@@ -569,10 +625,13 @@ def cmd_submit(a):
     p = Project(a.dir)
     rep, gid = run_gate(p)
     route, stop = p.state["route"], []
+    wait = p.awaiting_choice()
+    if wait:
+        stop.append(wait)
     if rep.result != "PASS" and route != "audit":  # an audit reports problems; it doesn't have to be free of them
         stop.append(f"the gate is {rep.result} ({rep.count('fail')} to fix, {rep.count('unchecked')} unchecked); see gate.md")
     for f in ROUTES[route]:
-        if not (p.round_dir / f).exists():
+        if f != "directions.md" and not (p.round_dir / f).exists():
             stop.append(f"{f} is missing from the round folder")
     v = p.round_dir / "verifier.md"
     if "verifier.md" in ROUTES[route] and v.exists():
@@ -631,7 +690,7 @@ def cmd_approve(a):
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
-    for name in ("init", "status", "open", "gate", "submit", "lock", "approve"):
+    for name in ("init", "status", "open", "choose", "gate", "submit", "lock", "approve"):
         s = sub.add_parser(name)
         s.add_argument("dir")
         if name == "init":
@@ -641,7 +700,10 @@ def main(argv=None):
             s.add_argument("--route", required=True, choices=list(ROUTES))
             s.add_argument("--asks", default="")
             s.add_argument("--touches", default="")
-        if name in ("lock", "approve"):
+        if name == "choose":
+            s.add_argument("--direction", required=True)
+            s.add_argument("--note", default="")
+        if name in ("lock", "approve", "choose"):
             s.add_argument("--by", required=True)
     a = ap.parse_args(argv)
     try:

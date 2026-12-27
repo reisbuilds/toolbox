@@ -12,7 +12,8 @@ your request
    ▼
 orchestrator ── picks a route ── logs each ask in your words
    │
-   ├─ Thought Partner   the why: research, intent, brief, conflicts
+   ├─ Thought Partner   the why: research, intent, brief, two or three directions
+   ├─ YOU CHOOSE        on bigger rounds, before anything is built
    ├─ Maker             builds exactly the brief
    ├─ GATE              scripts measure the rendered result
    ├─ Verifier          fresh eyes judge what scripts can't
@@ -51,6 +52,8 @@ Just describe the work: "Start a design project for this app", "Here are the cli
 | kickoff | a new project | Thought Partner, Amplifier. You approve the intent. |
 | rollout | the work is approved | Amplifier, Verifier |
 | audit | judging existing work | Verifier; nothing changes |
+
+On a `full` round or a kickoff, it stops after the brief and asks you to pick a direction. Smaller rounds skip that. You can mix options, ask for others, or change your mind until review.
 
 ### Craft packs
 
@@ -96,4 +99,4 @@ Raise `version` in `plugin.json` with each change so installed copies update.
 
 ## Older output
 
-`.design/`, `DESIGN_BRIEF.md` and `showcase/` were made by the first versions of these skills and describe those versions. The contrast figures in `.design/` and `DESIGN_BRIEF.md` were estimated, and several are wrong.
+`.design/` and `DESIGN_BRIEF.md` were made by the first version of these skills and describe that version. Their contrast figures were estimated, and several are wrong.
