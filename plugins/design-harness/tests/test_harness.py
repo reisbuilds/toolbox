@@ -124,6 +124,69 @@ class Process(Base):
         self.assertEqual(run("gate", self.d)[0], 2)
 
 
+class Checkpoint(Base):
+    TWO = "## A: Open door (recommended)\nWarm.\n\n## B: Loud poster\nBold.\n"
+
+    def begin(self, route="full", directions=None):
+        self.lock(); self.ask("A-01")
+        code, out = run("open", self.d, "--route", route, "--asks", "A-01", "--touches", "page")
+        self.assertEqual(code, 0, out)
+        if directions:
+            self.write(directions)
+
+    def write(self, text):
+        (self.d / "rounds/01/directions.md").write_text(text)
+
+    def choose(self, pick="B", *more):
+        return run("choose", self.d, "--direction", pick, "--by", "Sam", *more)
+
+    def test_a_full_round_waits_for_a_person(self):
+        self.begin()
+        self.assertIn("write two or three directions", run("gate", self.d)[1])
+        self.write(self.TWO)
+        code, out = run("gate", self.d)
+        self.assertEqual(code, 1)
+        self.assertIn("no direction has been chosen", out)
+        self.assertIn("no direction has been chosen", run("submit", self.d)[1])
+        self.assertIn("waiting: no direction", run("status", self.d)[1])
+
+    def test_a_choice_opens_the_gate_and_is_remembered(self):
+        self.begin(directions=self.TWO)
+        code, out = self.choose("b", "--note", "but keep A's headline")
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("can't run yet", run("gate", self.d)[1])
+        log = H.Doc(self.d).section("Decisions")
+        for words in ("Sam chose B: Loud poster", "but keep A's headline", "Not chosen: A: Open door"):
+            self.assertIn(words, log)
+        self.assertIn("Direction B: Loud poster (chosen by Sam)", run("status", self.d)[1])
+        self.assertEqual(self.choose("A")[0], 0)
+        self.assertIn("Sam changed to A", H.Doc(self.d).section("Decisions"))
+
+    def test_changed_options_need_a_new_choice(self):
+        self.begin(directions=self.TWO); self.choose()
+        self.write(self.TWO.replace("Loud poster", "Something else"))
+        self.assertIn("changed after the choice", run("gate", self.d)[1])
+
+    def test_it_has_to_be_a_real_choice(self):
+        self.begin(directions="## A: Only option\n")
+        self.assertIn("two or three options", self.choose("A")[1])
+        self.write(self.TWO)
+        self.assertIn("isn't one of A, B", self.choose("C")[1])
+
+    def test_small_rounds_are_not_asked_unless_there_is_a_choice(self):
+        self.begin("light")
+        self.assertNotIn("can't run yet", run("gate", self.d)[1])
+        self.write(self.TWO)
+        self.assertIn("no direction has been chosen", run("gate", self.d)[1])
+
+    def test_a_choice_does_not_carry_into_the_next_round(self):
+        self.begin(directions=self.TWO); self.choose()
+        s = self.d / "rounds/state.json"
+        s.write_text(json.dumps({**json.loads(s.read_text()), "status": "closed"}))
+        run("open", self.d, "--route", "full", "--asks", "A-01", "--touches", "page")
+        self.assertNotIn("choice", json.loads(s.read_text()))
+
+
 @unittest.skipUnless(BROWSER, "Playwright not available")
 class Gate(Base):
     def start(self, touches="page", route="light", **kw):

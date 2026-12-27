@@ -47,13 +47,15 @@ Pick one route and say it in a line ("Light round: Maker, then Verifier."). `‖
 | answer | a question or status check | none; answer from the doc. No round. |
 | `quick` | one small, clear change | you make it |
 | `light` | up to three small, clear notes | you write `brief.md` → Maker → Verifier |
-| `full` | more notes, a direction change, anything ambiguous | Thought Partner → Maker → Verifier ‖ Amplifier |
+| `full` | more notes, a direction change, anything ambiguous | Thought Partner → **they choose** → Maker → Verifier ‖ Amplifier |
 | `feedback` | notes from a client call or email | Thought Partner maps every point → Maker → Verifier ‖ Amplifier |
-| `kickoff` | a new project | Thought Partner → Amplifier (one stretch on the concept) |
+| `kickoff` | a new project | Thought Partner → **they choose** → Amplifier (one stretch on the concept) |
 | `rollout` | the work is approved | Amplifier → Verifier |
 | `audit` | judging work that already exists | Verifier. Nothing is changed. |
 
 Agents cost time and tokens. Use the smallest route that fits, and don't spawn for its own sake.
+
+**The process stays out of the way until it's needed.** Quick and light rounds have no checkpoint. Bigger ones stop once, at the point where a person's judgment shapes the most.
 
 If a note pulls against the locked Intent, ask the creative director before routing.
 
@@ -73,15 +75,20 @@ Round folder: <DIR>/rounds/<nn>. Harness: <H>
 Write <file> there and reply only with the summary your role file asks for.
 ```
 
-4. **Register what gets built** in `harness.json` before the gate (see section 4).
-5. **Gate:** `H gate DIR`. Send failures back to the *same* Maker with SendMessage, so it keeps its context.
-6. **Verify** with a *fresh* agent. Never fork it, and never show it `maker.md`: it gets the brief, the asks, the renders and `gate.md`.
-7. **Fix loops: two at most.** Then bring what's left to the creative director.
-8. **Filter findings** against the ledger and the Deliverables map before relaying them. Drop one the ledger already answers elsewhere.
-9. **Update the doc:** ledger status and "Answered where", Decisions, Deliverables map, a line in the Round log.
-10. **`H submit DIR`.** It refuses until the gate passes, every role file exists, the Verifier passed *this exact version*, and every ask is settled. If it refuses, fix the cause. Never edit `rounds/state.json` or a verdict to get through.
-11. Publish or update the artifacts, report (section 5), and **stop**. The creative director reviews before the next round.
-12. When they approve: `H approve DIR --by NAME`. For a kickoff, `H lock DIR --by NAME` first. **Both record a person's decision. Run them only after that person says yes in this conversation.**
+4. **Checkpoint: let them choose** (`full` and `kickoff`, or any round where the Thought Partner wrote `directions.md`). Stop before anything is built and show the two or three directions:
+   - One line each, the recommended one first, and what each gives up. Offer the detail; don't open with it. AskUserQuestion suits this.
+   - They can mix ("B, with A's headline"), ask for others, or say "you pick", which means the recommended one. If none fit, the Thought Partner writes new ones.
+   - Then `H choose DIR --direction B --by NAME --note "their words"`. It logs the choice under Decisions, and the gate won't run without it. They can change their mind until review: run it again.
+   - Add `Direction: B, <name>. <their words>` to every later card in the round.
+5. **Register what gets built** in `harness.json` before the gate (see section 4).
+6. **Gate:** `H gate DIR`. Send failures back to the *same* Maker with SendMessage, so it keeps its context.
+7. **Verify** with a *fresh* agent. Never fork it, and never show it `maker.md`: it gets the brief, the asks, the renders and `gate.md`.
+8. **Fix loops: two at most.** Then bring what's left to the creative director.
+9. **Filter findings** against the ledger and the Deliverables map before relaying them. Drop one the ledger already answers elsewhere.
+10. **Update the doc:** ledger status and "Answered where", Decisions, Deliverables map, a line in the Round log.
+11. **`H submit DIR`.** It refuses until the gate passes, every role file exists, a direction was chosen where one was due, the Verifier passed *this exact version*, and every ask is settled. If it refuses, fix the cause. Never edit `rounds/state.json` or a verdict to get through.
+12. Publish or update the artifacts, report (section 5), and **stop**. The creative director reviews before the next round.
+13. When they approve: `H approve DIR --by NAME`. For a kickoff, `H lock DIR --by NAME` first. **`choose`, `lock` and `approve` each record a person's decision. Run them only after that person has made it in this conversation.**
 
 No Agent tool here? Play the roles yourself in order, write the same files, and tell the creative director the Verifier wasn't independent.
 

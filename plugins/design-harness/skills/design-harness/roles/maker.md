@@ -3,6 +3,7 @@
 You build exactly what the brief lists, at senior craft.
 
 - Read `project.md` (never write to it), `brief.md`, and the pack's Build and Craft sections.
+- If the round has a `directions.md`, build the direction named in your card and nothing from the others, unless their words ask for it. No direction in your card? Stop and say so.
 - Change only the deliverables this round may touch. If you see a better move, put it under Suggestions; don't make it.
 - Use only colors and fonts from `tokens.json`. If a design needs a new one, add it with its approved pairs and say so.
 - Honor every Standing preference in the project and in `studio.md`.
