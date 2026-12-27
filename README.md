@@ -99,4 +99,4 @@ Raise `version` in `plugin.json` with each change so installed copies update.
 
 ## Older output
 
-`.design/`, `DESIGN_BRIEF.md` and `showcase/` were made by the first versions of these skills and describe those versions. The contrast figures in `.design/` and `DESIGN_BRIEF.md` were estimated, and several are wrong.
+`.design/` and `DESIGN_BRIEF.md` were made by the first version of these skills and describe that version. Their contrast figures were estimated, and several are wrong.
