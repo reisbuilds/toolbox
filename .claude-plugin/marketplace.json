@@ -1,0 +1,12 @@
+{
+  "name": "toolbox",
+  "owner": { "name": "Evan Reisberg" },
+  "description": "Reusable Claude Code skills for designing and presenting work.",
+  "plugins": [
+    {
+      "name": "design-harness",
+      "source": "./plugins/design-harness",
+      "description": "Run any design project through one studio process with measured gates."
+    }
+  ]
+}

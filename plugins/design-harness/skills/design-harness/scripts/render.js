@@ -1,0 +1,172 @@
+#!/usr/bin/env node
+// Renders deliverables and measures what a viewer would actually see.
+// Usage: node render.js job.json   (job: {out, items:[{id, target, viewports, states, advance, frame, fixed}]})
+//        node render.js --diff pairs.json   (pairs: [[before, after], ...])
+// Prints JSON to stdout. Judging pass/fail is harness.py's job, not this file's.
+const fs = require('fs'), path = require('path'), { pathToFileURL, fileURLToPath } = require('url');
+
+function loadPlaywright() {
+  for (const m of ['playwright', 'playwright-core', '@playwright/test']) {
+    try { return require(m); } catch (e) { /* try the next one */ }
+  }
+  console.error('NO_BROWSER: Playwright is not installed'); process.exit(3);
+}
+async function launch() {
+  const { chromium } = loadPlaywright();
+  const paths = [undefined, process.env.CHROME_PATH, '/opt/pw-browsers/chromium', '/usr/bin/google-chrome', '/usr/bin/chromium'];
+  for (const p of paths) {
+    if (p !== undefined && (!p || !fs.existsSync(p))) continue;
+    try { return await chromium.launch(p ? { executablePath: p } : {}); } catch (e) { /* try the next one */ }
+  }
+  console.error('NO_BROWSER: no Chromium could be started'); process.exit(3);
+}
+
+// Runs in the page.
+function measure({ frame, fixed }) {
+  const parse = c => { const m = c.match(/[\d.]+/g); return m && c.startsWith('rgb') ? { r: +m[0], g: +m[1], b: +m[2], a: m[3] === undefined ? 1 : +m[3] } : null; };
+  const over = (t, b) => { const a = t.a + b.a * (1 - t.a); if (!a) return { r: 0, g: 0, b: 0, a: 0 };
+    const f = k => (t[k] * t.a + b[k] * b.a * (1 - t.a)) / a; return { r: f('r'), g: f('g'), b: f('b'), a }; };
+  const lum = c => { const f = v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
+    return .2126 * f(c.r) + .7152 * f(c.g) + .0722 * f(c.b); };
+  const hex = c => '#' + ['r', 'g', 'b'].map(k => Math.round(c[k]).toString(16).padStart(2, '0')).join('').toUpperCase();
+  const label = el => el.tagName.toLowerCase() + (el.id ? '#' + el.id : '') + (typeof el.className === 'string' && el.className.trim() ? '.' + el.className.trim().split(/\s+/).join('.') : '');
+  const opacity = el => { let o = 1; for (let e = el; e; e = e.parentElement) o *= +getComputedStyle(e).opacity; return o; };
+  const W = innerWidth, H = innerHeight, issues = [], texts = [], colors = {}, fonts = {};
+
+  const walker = document.createTreeWalker(document.body || document.documentElement, NodeFilter.SHOW_TEXT);
+  for (let n; (n = walker.nextNode());) {
+    const s = n.textContent.replace(/\s+/g, ' ').trim(), el = n.parentElement;
+    if (!s || !el || ['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE', 'TITLE'].includes(el.tagName)) continue;
+    if (!el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) continue;
+    const range = document.createRange(); range.selectNodeContents(n);
+    const r = range.getBoundingClientRect(); if (r.width < 2 || r.height < 2) continue; // visually-hidden text
+    const cs = getComputedStyle(el), svg = el instanceof SVGElement, t = { text: s.slice(0, 90), full: s, el: label(el),
+      size: Math.round(parseFloat(cs.fontSize) * 10) / 10, weight: +cs.fontWeight || 400, box: [r.left, r.top, r.right, r.bottom].map(Math.round),
+      lines: [...range.getClientRects()].filter(q => q.width > 1).map(q => [q.left, q.top, q.right, q.bottom]),
+      disabled: !!el.closest('[disabled],[aria-disabled="true"]') };
+    fonts[cs.fontFamily.split(',')[0].replace(/["']/g, '').trim()] = 1;
+    // Clipped or off the canvas?
+    if (fixed && (r.left < -2 || r.top < -2 || r.right > W + 2 || r.bottom > H + 2)) issues.push({ kind: 'off-canvas', el: t.el, text: t.text });
+    for (let a = el; a && a !== document.documentElement; a = a.parentElement) {
+      const as = getComputedStyle(a); if (as.overflowX === 'visible' && as.overflowY === 'visible') continue;
+      if (as.textOverflow === 'ellipsis') break;
+      const b = a.getBoundingClientRect(), hid = v => v === 'hidden' || v === 'clip';
+      if ((hid(as.overflowX) && (r.right > b.right + 2 || r.left < b.left - 2)) || (hid(as.overflowY) && (r.bottom > b.bottom + 2 || r.top < b.top - 2)))
+        issues.push({ kind: 'clipped', el: t.el, text: t.text, by: label(a) });
+      break;
+    }
+    // Contrast: composite everything painted behind the middle of the first line.
+    const line = range.getClientRects()[0] || r, x = line.left + line.width / 2, y = line.top + line.height / 2;
+    let fg = parse(svg ? cs.fill : cs.color);
+    scrollTo(0, Math.max(0, y + scrollY - H / 2));
+    const y2 = range.getClientRects()[0] ? range.getClientRects()[0].top + line.height / 2 : y;
+    const stack = document.elementsFromPoint(x, y2), at = stack.indexOf(el);
+    // Covered by something opaque? Sample along the first line. Open dialogs cover the page on purpose.
+    const l2 = range.getClientRects()[0] || line, cover = [.05, .3, .5, .7, .95].map(k => {
+      const st = document.elementsFromPoint(l2.left + l2.width * k, l2.top + l2.height / 2), i = st.indexOf(el);
+      return (i < 0 ? [] : st.slice(0, i)).find(e => !el.contains(e) && !e.closest('dialog[open],[role=dialog],[aria-modal=true]') && opacity(e) > .5
+        && (e.tagName === 'IMG' || (parse(getComputedStyle(e).backgroundColor) || { a: 0 }).a > .5));
+    }).find(Boolean);
+    if (cover) issues.push({ kind: 'covered', el: t.el, text: t.text, by: label(cover) });
+    scrollTo(0, 0);
+    if (fg && at >= 0 && !(cs.webkitTextFillColor && parse(cs.webkitTextFillColor) && parse(cs.webkitTextFillColor).a === 0)) {
+      let layers = [], known = true;
+      for (const e of stack.slice(at)) {
+        const es = getComputedStyle(e);
+        if (es.backgroundImage !== 'none' || ['IMG', 'VIDEO', 'CANVAS', 'PICTURE', 'IFRAME'].includes(e.tagName) || (e instanceof SVGElement && e !== el && e.tagName !== 'svg')) { known = false; break; }
+        const c = parse(es.backgroundColor); if (!c) { known = false; break; }
+        if (c.a) { layers.push({ ...c, a: c.a * opacity(e) }); if (layers[layers.length - 1].a >= .999) break; }
+      }
+      if (known) {
+        let bg = { r: 255, g: 255, b: 255, a: 1 };
+        for (const l of layers.reverse()) bg = over(l, bg);
+        const ink = over({ ...fg, a: fg.a * opacity(el) }, bg), [lo, hi] = [lum(ink), lum(bg)].sort((p, q) => p - q);
+        t.fg = hex(fg); t.bg = hex(bg); t.ratio = Math.floor((hi + .05) / (lo + .05) * 100) / 100;
+      }
+    }
+    texts.push(t);
+  }
+  // Text sitting on other text, compared line by line so a wrapped sentence doesn't collide with its own inline pieces.
+  const area = b => Math.max(0, b[2] - b[0]) * Math.max(0, b[3] - b[1]);
+  const hits = (a, b) => area([Math.max(a[0], b[0]), Math.max(a[1], b[1]), Math.min(a[2], b[2]), Math.min(a[3], b[3])]) > .35 * Math.min(area(a), area(b));
+  for (let i = 0; i < texts.length; i++) for (let j = i + 1; j < texts.length; j++)
+    if (hits2(texts[i].box, texts[j].box) && texts[i].lines.some(a => texts[j].lines.some(b => hits(a, b))))
+      issues.push({ kind: 'text-overlap', el: texts[i].el, text: texts[i].text, by: texts[j].text });
+  function hits2(a, b) { return a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3]; }
+  for (const t of texts) delete t.lines;
+
+  for (const el of document.querySelectorAll('body *')) {
+    if (!el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) continue;
+    const cs = getComputedStyle(el);
+    for (const c of [cs.backgroundColor, cs.color]) { const p = parse(c); if (p && p.a >= .999) colors[hex(p)] = (colors[hex(p)] || 0) + 1; }
+    // A sentence whose inline pieces became separate flex/grid columns.
+    if (/flex|grid/.test(cs.display)) {
+      const words = [...el.childNodes].filter(n => n.nodeType === 3 && n.textContent.trim());
+      if (words.length >= 2 && el.children.length) issues.push({ kind: 'broken-sentence', el: label(el), text: el.textContent.replace(/\s+/g, ' ').trim().slice(0, 90) });
+    }
+    if (el.tagName === 'IMG' && el.complete && !el.naturalWidth) issues.push({ kind: 'missing-image', el: label(el), text: el.getAttribute('src') || '' });
+  }
+  if (document.documentElement.scrollWidth > W + 2) issues.push({ kind: 'sideways-scroll', el: 'page', text: `${document.documentElement.scrollWidth}px of content in a ${W}px window` });
+  const targets = W > 480 ? [] : [...document.querySelectorAll('button,select,textarea,input:not([type=hidden]),[role=button]')]
+    .filter(e => e.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) && !(e.closest('label') && e.tagName === 'INPUT'))
+    .map(e => { const b = e.getBoundingClientRect(); return [label(e), (e.textContent || e.getAttribute('aria-label') || '').trim().slice(0, 40), Math.round(b.width), Math.round(b.height)]; })
+    .filter(t => t[2] > 1 && t[3] > 1);
+  let frameBox = null;
+  if (frame) { const f = [...document.querySelectorAll(frame)].find(e => e.checkVisibility({ checkOpacity: true })); if (f) { const b = f.getBoundingClientRect(); frameBox = [b.width, b.height].map(Math.round); } }
+  const seen = new Set();
+  return { texts, colors, fonts: Object.keys(fonts), frameBox, targets, issues: issues.filter(i => { const k = i.kind + i.el + i.text; return !seen.has(k) && seen.add(k); }) };
+}
+
+async function render(job) {
+  const browser = await launch(), screens = [];
+  fs.mkdirSync(job.out, { recursive: true });
+  for (const it of job.items) for (const [w, h] of it.viewports) {
+    const page = await browser.newPage({ viewport: { width: w, height: h }, reducedMotion: 'reduce' });
+    const net = [], loaded = new Set();
+    page.on('requestfailed', r => net.push({ url: r.url(), type: r.resourceType() }));
+    page.on('response', r => { if (r.status() >= 400) net.push({ url: r.url(), type: r.resourceType() }); });
+    page.on('requestfinished', r => { if (r.url().startsWith('file:')) loaded.add(fileURLToPath(r.url().split(/[?#]/)[0])); });
+    const errors = []; page.on('pageerror', e => errors.push(String(e).slice(0, 200)));
+    const url = /^https?:/.test(it.target) ? it.target : pathToFileURL(path.resolve(it.target)).href;
+    try { await page.goto(url, { waitUntil: 'load', timeout: 30000 }); }
+    catch (e) { screens.push({ id: it.id, name: `${it.id}@${w}x${h}`, fatal: String(e).split('\n')[0] }); await page.close(); continue; }
+    await page.addStyleTag({ content: '*,*::before,*::after{transition:none!important;animation:none!important;caret-color:transparent!important}' }).catch(() => {});
+    await page.evaluate(() => document.fonts && Promise.race([document.fonts.ready, new Promise(r => setTimeout(r, 5000))]));
+    await page.waitForTimeout(it.settle || 150);
+    for (let s = 1; s <= (it.states || 1); s++) {
+      if (s > 1) { await page.keyboard.press(it.advance || 'ArrowRight'); await page.waitForTimeout(120); }
+      const name = `${it.id}@${w}x${h}` + ((it.states || 1) > 1 ? `-${String(s).padStart(2, '0')}` : ''), file = path.join(job.out, name + '.png');
+      await page.screenshot({ path: file, fullPage: !it.fixed });
+      const probe = await page.addStyleTag({ content: '*{pointer-events:auto!important}' });
+      const facts = await page.evaluate(measure, { frame: it.frame, fixed: !!it.fixed });
+      await probe.evaluate(n => n.remove());
+      screens.push({ id: it.id, name, file, state: s, ...facts });
+    }
+    const last = screens[screens.length - 1]; last.net = net; last.errors = errors; last.loaded = [...loaded];
+    await page.close();
+  }
+  await browser.close(); return { screens };
+}
+
+async function diff(pairs) {
+  const browser = await launch(), page = await browser.newPage(), out = [];
+  for (const [a, b] of pairs) {
+    const uri = f => 'data:image/png;base64,' + fs.readFileSync(f).toString('base64');
+    out.push(await page.evaluate(async ([a, b]) => {
+      const load = async u => { const i = new Image(); i.src = u; await i.decode(); return i; };
+      const [p, q] = [await load(a), await load(b)];
+      if (p.width !== q.width || p.height !== q.height) return { changed: 100, note: `size ${p.width}x${p.height} became ${q.width}x${q.height}` };
+      const px = i => { const c = new OffscreenCanvas(i.width, i.height).getContext('2d'); c.drawImage(i, 0, 0); return c.getImageData(0, 0, i.width, i.height).data; };
+      const x = px(p), y = px(q); let n = 0;
+      for (let k = 0; k < x.length; k += 4) if (Math.abs(x[k] - y[k]) + Math.abs(x[k + 1] - y[k + 1]) + Math.abs(x[k + 2] - y[k + 2]) > 30) n++;
+      return { changed: Math.round(n / (x.length / 4) * 1e4) / 100 };
+    }, [uri(a), uri(b)]));
+  }
+  await browser.close(); return out;
+}
+
+(async () => {
+  const [a, b] = process.argv.slice(2);
+  const out = a === '--diff' ? await diff(JSON.parse(fs.readFileSync(b))) : await render(JSON.parse(fs.readFileSync(a)));
+  process.stdout.write(JSON.stringify(out));
+})().catch(e => { console.error(e); process.exit(1); });

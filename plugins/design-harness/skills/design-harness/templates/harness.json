@@ -1,0 +1,10 @@
+{
+  "name": "",
+  "packs": [],
+  "tokens": "tokens.json",
+  "sources": "sources",
+  "max_fonts": 4,
+  "deliverables": [],
+  "copy": { "banned": [], "allow": [], "allow_placeholders": false },
+  "waivers": []
+}
