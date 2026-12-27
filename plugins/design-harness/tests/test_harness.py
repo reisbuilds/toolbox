@@ -201,6 +201,10 @@ class Gate(Base):
         run("gate", self.d)
         self.assertNotIn("covered", "".join(self.rows()))
 
+    def test_screen_reader_text_is_not_a_layout_fault(self):
+        vh = "<span style='position:absolute;width:1px;height:1px;overflow:hidden;white-space:nowrap'>Copy link: <b>to this page</b></span>"
+        self.assertEqual(self.gate(GOOD.replace("Copy link", "Copy link" + vh))[1], "")
+
     def test_overlapping_text(self):
         self.assertIn("text-overlap", self.gate(GOOD.replace("<p>Visit", "<p style='position:absolute;top:30px;left:30px;font-size:30px'>Visit"))[1])
 

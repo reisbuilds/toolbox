@@ -31,6 +31,10 @@ function measure({ frame, fixed }) {
   const hex = c => '#' + ['r', 'g', 'b'].map(k => Math.round(c[k]).toString(16).padStart(2, '0')).join('').toUpperCase();
   const label = el => el.tagName.toLowerCase() + (el.id ? '#' + el.id : '') + (typeof el.className === 'string' && el.className.trim() ? '.' + el.className.trim().split(/\s+/).join('.') : '');
   const opacity = el => { let o = 1; for (let e = el; e; e = e.parentElement) o *= +getComputedStyle(e).opacity; return o; };
+  // Text hidden from sight on purpose for screen readers: inside a box of a pixel or less that cuts off its contents.
+  const forReaders = el => { for (let e = el; e && e !== document.body; e = e.parentElement) {
+    const b = e.getBoundingClientRect(), s = getComputedStyle(e);
+    if (b.width <= 1 && b.height <= 1 && /absolute|fixed/.test(s.position) && /hidden|clip/.test(s.overflowX)) return true; } return false; };
   const W = innerWidth, H = innerHeight, issues = [], texts = [], colors = {}, fonts = {};
 
   const walker = document.createTreeWalker(document.body || document.documentElement, NodeFilter.SHOW_TEXT);
@@ -39,7 +43,8 @@ function measure({ frame, fixed }) {
     if (!s || !el || ['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE', 'TITLE'].includes(el.tagName)) continue;
     if (!el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) continue;
     const range = document.createRange(); range.selectNodeContents(n);
-    const r = range.getBoundingClientRect(); if (r.width < 2 || r.height < 2) continue; // visually-hidden text
+    const r = range.getBoundingClientRect(); if (r.width < 2 || r.height < 2) continue;
+    if (forReaders(el)) continue;
     const cs = getComputedStyle(el), svg = el instanceof SVGElement, t = { text: s.slice(0, 90), full: s, el: label(el),
       size: Math.round(parseFloat(cs.fontSize) * 10) / 10, weight: +cs.fontWeight || 400, box: [r.left, r.top, r.right, r.bottom].map(Math.round),
       lines: [...range.getClientRects()].filter(q => q.width > 1).map(q => [q.left, q.top, q.right, q.bottom]),
