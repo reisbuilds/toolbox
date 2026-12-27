@@ -1,0 +1,243 @@
+"""Run: python3 plugins/design-harness/tests/run.py   (in parallel; or use unittest discover)
+Browser tests are skipped, visibly, where Playwright isn't available."""
+import contextlib, importlib.util, io, json, re, subprocess, tempfile, unittest
+from pathlib import Path
+
+SKILL = Path(__file__).resolve().parent.parent / "skills" / "design-harness"
+spec = importlib.util.spec_from_file_location("harness", SKILL / "scripts" / "harness.py")
+H = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(H)
+BROWSER = "NO_BROWSER" not in subprocess.run(["node", "-e", "try{require('playwright')}catch(e){console.log('NO_BROWSER')}"],
+                                             capture_output=True, text=True).stdout
+
+GOOD = """<!doctype html><meta name=viewport content="width=device-width"><style>body{margin:0;background:#fff;color:#111;font:18px sans-serif}
+main{padding:24px}button{min-height:48px;font-size:16px}</style><main><h1>Bring a friend</h1>
+<p>As they told us, “every post is a small welcome” to someone new.</p><p>Visit example.org/join</p><button>Copy link</button></main>"""
+
+
+def run(*args):
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+        code = H.main([str(a) for a in args])
+    return code, out.getvalue()
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.d = Path(self.tmp.name) / "design"
+        run("init", self.d, "--name", "Test", "--packs", "product-ui")
+
+    def edit(self, old, new):
+        f = self.d / "project.md"
+        t = f.read_text()
+        self.assertIn(old, t)
+        f.write_text(t.replace(old, new, 1))
+
+    def ask(self, i, status="open", where=""):
+        self.edit("|---|---|---|---|---|---|---|\n", f"|---|---|---|---|---|---|---|\n| {i} | 2026-01-01 | Sam | \"make it warmer\" | {status} | {where} | |\n")
+
+    def config(self, **kw):
+        f = self.d / "harness.json"
+        c = json.loads(f.read_text())
+        c.update(kw)
+        f.write_text(json.dumps(c))
+
+    def fill_intent(self):
+        f = self.d / "project.md"
+        f.write_text(re.sub(r"^(- (?:Goal|Audience|Problem|Idea|Success looks like|In scope|Out of scope|People): )\[.*\]$", r"\1Something real", f.read_text(), flags=re.M))
+
+    def lock(self):
+        self.fill_intent()
+        self.assertEqual(run("lock", self.d, "--by", "Sam")[0], 0)
+
+    def page(self, html=GOOD, id="page", **kw):
+        (self.d / f"{id}.html").write_text(html)
+        c = json.loads((self.d / "harness.json").read_text())
+        c["deliverables"] = [x for x in c["deliverables"] if x["id"] != id] + [{"id": id, "source": f"{id}.html", **kw}]
+        (self.d / "harness.json").write_text(json.dumps(c))
+        (self.d / "tokens.json").write_text(json.dumps({"color": {"ink": "#111111", "ground": "#FFFFFF"}, "pairs": [["ink", "ground", "small"]]}))
+        (self.d / "sources" / "call.md").write_text('Client call: "Every post is a small welcome". Site: example.org/join')
+
+    def rows(self, level="fail"):
+        g = json.loads(sorted(self.d.glob("rounds/*/gate.json"))[-1].read_text())
+        return [f"{r['check']}: {r['what']}" for r in g["rows"] if r["level"] == level]
+
+
+class Process(Base):
+    def test_no_build_round_before_intent_is_locked(self):
+        self.ask("A-01")
+        code, out = run("open", self.d, "--route", "light", "--asks", "A-01", "--touches", "page")
+        self.assertEqual(code, 1)
+        self.assertIn("Intent isn't locked", out)
+
+    def test_cannot_lock_an_unfilled_intent(self):
+        code, out = run("lock", self.d, "--by", "Sam")
+        self.assertEqual(code, 1)
+        self.assertIn("Goal", out)
+
+    def test_unknown_ask_is_refused(self):
+        self.lock()
+        self.assertIn("not in the ledger", run("open", self.d, "--route", "light", "--asks", "A-09", "--touches", "page")[1])
+
+    def test_malformed_ledger_is_loud(self):
+        self.edit("|---|---|---|---|---|---|---|\n", "|---|---|---|---|---|---|---|\n| A-01 | today | Sam | open |\n")
+        code, out = run("status", self.d)
+        self.assertEqual(code, 1)
+        self.assertIn("4 cells, needs 7", out)
+
+    def test_done_needs_a_place_and_parked_needs_a_reason(self):
+        self.ask("A-01", "done")
+        self.ask("A-02", "parked")
+        problems = " ".join(H.Doc(self.d).lint())
+        self.assertIn("A-01: done, but 'Answered where' is empty", problems)
+        self.assertIn("A-02: parked needs a reason", problems)
+
+    def test_pipes_survive_a_ledger_rewrite(self):
+        self.ask("A-01")
+        self.edit("make it warmer", r"red \| blue")
+        d = H.Doc(self.d)
+        d.write_asks(d.asks())
+        self.assertEqual(d.asks()[0]["Their words"], '"red | blue"')
+
+    def test_older_client_docs_work_as_they_are(self):
+        (self.d / "project.md").write_text("# Client\n\n## Round state\nRound 7 · full · asks [A-01] · crew [x] · closed\n\n"
+            "## Intent (locked: changes only when Evan says)\n- Goal, in the client's words: \"x\"\n- Audience: a\n- The problem we're solving: b\n"
+            "- The idea: c\n- Success looks like: d\n- In scope: e\n- Out of scope: f\n- People: g\n\n## Asks ledger\n"
+            "| ID | Date | From | Their words | Status | Answered where | Verified |\n|---|---|---|---|---|---|---|\n| A-01 | d | n | \"q\" | open | | |\n\n"
+            "## Decisions (so we don't re-propose them)\n\n## Standing preferences\n\n## Deliverables map (what each artifact is)\n- x\n")
+        self.assertEqual(H.Doc(self.d).lint(), [])
+        code, out = run("open", self.d, "--route", "light", "--asks", "A-01", "--touches", "page")
+        self.assertEqual(code, 0, out)
+        self.assertIn("Round 8 open", out)
+
+    def test_contrast_rounds_down(self):
+        self.assertEqual(H.contrast("#000", "#FFFFFF"), 21.0)
+        self.assertLess(H.contrast("#777777", "#FFFFFF"), 4.5)
+
+    def test_missing_browser_is_incomplete_not_a_pass(self):
+        self.lock(); self.ask("A-01"); self.page()
+        run("open", self.d, "--route", "light", "--asks", "A-01", "--touches", "page")
+        real, H.node = H.node, lambda *a: (None, "NO_BROWSER")
+        self.addCleanup(setattr, H, "node", real)
+        self.assertEqual(run("gate", self.d)[0], 2)
+
+
+@unittest.skipUnless(BROWSER, "Playwright not available")
+class Gate(Base):
+    def start(self, touches="page", route="light", **kw):
+        self.lock(); self.ask("A-01")
+        code, out = run("open", self.d, "--route", route, "--asks", "A-01", "--touches", touches)
+        self.assertEqual(code, 0, out)
+
+    def gate(self, html, **kw):
+        self.page(); self.start(); self.page(html, **kw)
+        code, _ = run("gate", self.d)
+        return code, "\n".join(self.rows())
+
+    def test_good_page_passes(self):
+        code, fails = self.gate(GOOD)
+        self.assertEqual((code, fails), (0, ""))
+
+    def test_whole_round_and_its_locks(self):
+        self.page(); self.start(); self.page(GOOD.replace("Bring a friend", "Come as you are"))
+        rd = self.d / "rounds" / "01"
+        code, out = run("submit", self.d)
+        self.assertEqual(code, 1)
+        for need in ("brief.md is missing", "verifier.md is missing", "A-01 is still 'in progress'"):
+            self.assertIn(need, out)
+        self.assertEqual(run("approve", self.d, "--by", "Sam")[0], 1)
+        gid = json.loads((rd / "gate.json").read_text())["id"]
+        for f in ("brief.md", "maker.md"):
+            (rd / f).write_text("x")
+        self.edit("| in progress |  |", "| done | page, headline |")
+        (rd / "verifier.md").write_text(f"VERDICT: PASS\nGATE: {gid}\nA-01 answered")
+        self.page(GOOD.replace("Bring a friend", "Changed after the verdict"))
+        self.assertIn("verify again", run("submit", self.d)[1])
+        self.page(GOOD.replace("Bring a friend", "Come as you are"))
+        (rd / "verifier.md").write_text(f"VERDICT: FAIL\nGATE: {gid}\nA-01")
+        self.assertIn("Verifier said FAIL", run("submit", self.d)[1])
+        (rd / "verifier.md").write_text(f"**VERDICT:** PASS\n**GATE:** {gid}\nA-01 answered")
+        code, out = run("submit", self.d)
+        self.assertEqual(code, 0, out)
+        self.assertIn("round 1", H.Doc(self.d).asks()[0]["Verified"])
+        self.assertEqual(run("approve", self.d, "--by", "Sam")[0], 0)
+        self.assertIn("· closed", (self.d / "project.md").read_text())
+
+    def test_untouched_deliverable_may_not_change(self):
+        self.page(); self.page(id="flyer"); self.start(touches="page")
+        self.page(GOOD.replace("Bring a friend", "Surprise redesign"), id="flyer")
+        run("gate", self.d)
+        self.assertTrue(any("doesn't touch it" in r for r in self.rows()), self.rows())
+
+    def test_lost_before_renders_are_not_a_pass(self):
+        self.page(); self.start()
+        next((self.d / "rounds/01/before").glob("*.png")).unlink()
+        self.assertEqual(run("gate", self.d)[0], 2)
+
+    def test_locked_intent_may_not_drift(self):
+        self.page(); self.start(); self.edit("- Goal: Something real", "- Goal: Something else")
+        run("gate", self.d)
+        self.assertTrue(any("locked Intent changed" in r for r in self.rows()))
+
+    def test_low_contrast(self):
+        self.assertIn("contrast:", self.gate(GOOD.replace("<p>Visit", "<p style='color:#999'>Visit"))[1])
+
+    def test_contrast_through_opacity_and_overlays(self):
+        self.assertIn("contrast:", self.gate(GOOD.replace("<p>Visit", "<p style='opacity:.4'>Visit"))[1])
+
+    def test_text_over_a_photo_is_flagged_for_the_eye_not_passed(self):
+        self.gate(GOOD.replace("<h1>", "<h1 style='background:linear-gradient(#000,#fff)'>"))
+        self.assertTrue(any("judge by eye" in r for r in self.rows("look")))
+
+    def test_clipped_text(self):
+        self.assertIn("clipped", self.gate(GOOD.replace("<h1>", "<h1 style='height:12px;overflow:hidden'>"))[1])
+
+    def test_text_covered_by_a_panel_but_not_by_a_dialog(self):
+        panel = "<div {}style='position:fixed;top:0;left:0;width:200px;height:90px;background:#fff'></div></main>"
+        self.assertIn("covered", self.gate(GOOD.replace("</main>", panel.format("")))[1])
+        self.page(GOOD.replace("</main>", panel.format("role=dialog ")))
+        run("gate", self.d)
+        self.assertNotIn("covered", "".join(self.rows()))
+
+    def test_overlapping_text(self):
+        self.assertIn("text-overlap", self.gate(GOOD.replace("<p>Visit", "<p style='position:absolute;top:30px;left:30px;font-size:30px'>Visit"))[1])
+
+    def test_sentence_broken_by_flex(self):
+        self.assertIn("broken-sentence", self.gate(GOOD.replace("<p>Visit", "<p style='display:flex'>Go <b>now</b> and visit"))[1])
+
+    def test_inline_markup_is_not_an_overlap(self):
+        long = "<p>A long line that wraps on a phone, with <b>bold words that also wrap</b> and <a href='#'>a link</a> in the middle of it, and more after.</p>"
+        self.assertEqual(self.gate(GOOD.replace("<button>", long + "<button>"))[1], "")
+
+    def test_sideways_scroll_and_small_targets_on_phones(self):
+        fails = self.gate(GOOD.replace("<button>", "<div style='width:700px;height:4px'></div><button style='min-height:0;height:18px;padding:0'>"))[1]
+        self.assertIn("sideways-scroll", fails)
+        self.assertIn("tap target", fails)
+
+    def test_missing_image_and_script_error(self):
+        fails = self.gate(GOOD + "<img src='gone.png' width=20 height=20><script>nope()</script>")[1]
+        self.assertIn("missing image", fails)
+        self.assertIn("script error", fails)
+
+    def test_invented_quote_link_and_wording(self):
+        fails = self.gate(GOOD.replace("Visit example.org/join", "“This changed everything for our family” Seamless. TODO. example.com/fake"))[1]
+        for w in ("quote not found", "seamless", "TODO", "example.com/fake"):
+            self.assertIn(w, fails)
+
+    def test_slides_must_share_a_size(self):
+        deck = """<!doctype html><style>body{margin:0}.s{display:none;height:600px;background:#fff}.s.on{display:block}.s.lead{height:200px}p{font-size:30px;margin:40px}</style>
+        <div class="s lead on"><p>One</p></div><div class=s><p>Two</p></div><div class=s><p>Three</p></div>
+        <script>let i=0,s=document.querySelectorAll('.s');onkeydown=()=>{s[i].classList.remove('on');s[++i].classList.add('on')}</script>"""
+        self.assertIn("frame is", self.gate(deck, viewports=[[1000, 600]], states=3, frame=".s.on", fixed=True)[1])
+
+    def test_waiver_needs_a_name_and_reason(self):
+        self.page(); self.start(); self.page(GOOD.replace("<p>Visit", "<p style='color:#999'>Visit"))
+        w = {"check": "contrast", "match": "#999999"}
+        self.config(waivers=[w]); self.assertEqual(run("gate", self.d)[0], 1)
+        self.config(waivers=[{**w, "by": "Sam", "reason": "decorative"}]); self.assertEqual(run("gate", self.d)[0], 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

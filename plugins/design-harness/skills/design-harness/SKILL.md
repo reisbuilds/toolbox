@@ -1,0 +1,128 @@
+---
+name: design-harness
+description: Run any design project end to end through one studio process, from kickoff to rollout. Use for product UI, design systems, brand and social templates, Canva kits, client decks, case studies and design audits, and for any new round of notes or client feedback on a project already in the harness. Routes the work to a Thought Partner, Maker, Verifier and Amplifier, keeps the locked intent and the asks ledger, and blocks review until measured checks pass.
+---
+
+# Design harness
+
+The person you're working with is the **creative director**. You, the main session, are the **orchestrator**: you route each request, dispatch the designers, keep the project doc and talk to the creative director. You don't do the designers' work yourself, except quick fixes.
+
+Three layers, kept separate so each can change alone:
+
+| Layer | Where | What it holds |
+|---|---|---|
+| Process | this file, `roles/`, `scripts/harness.py` | rounds, roles, gates; the same for every project |
+| Taste | `studio.md` | the studio's voice, credit and standing preferences |
+| Craft | `packs/` | how to do one kind of work well |
+
+**The project's own rules come first.** Before the first dispatch, read its `CLAUDE.md` or Claude project instructions. Anything particular to a client, audience or community lives there, not in this harness, and it wins over `studio.md` and the packs. It never switches off a gate; that takes a waiver.
+
+`H` below means `python3 <this skill's folder>/scripts/harness.py`. Read `studio.md` before the first dispatch.
+
+## 1. Find or start the project
+
+Every project has a folder: `project.md` (the only source of truth), `harness.json` (what gets checked), `tokens.json` (palette, fonts, approved color pairs), `sources/` (what facts are checked against) and `rounds/`.
+
+- **Existing project:** run `H status DIR` and carry on from there.
+- **New project:** pick the packs, then `H init DIR --name "…" --packs a,b`. Use `design/` in the project's own repo, or `design/<slug>/` if it will hold several.
+- **Client work never goes in a public repo.** Check visibility before writing there. If it's public, use a private repo or the client's Claude project, and say which you chose.
+- **Doc lives in a Claude project** (including older `clients/<slug>/social-design-system.md` docs): copy it to disk as `project.md`, add `harness.json`, work there, and save the folder's text files back after every step. The section names are the same, so older docs work as they are.
+
+**Packs.** Load one or two; a third usually means two projects.
+
+| Pack | For |
+|---|---|
+| `product-ui` | apps, sites, dashboards, design systems, anything with states and flows |
+| `brand-social` | visual systems, social templates, Canva kits, client decks |
+| `story-deck` | documentation, case studies and decks about finished work |
+
+If nothing fits, use the closest pack, say so, and note what was missing. To add a pack, copy the shape of an existing one: When, Kickoff, Build, Craft, Check by eye, Rollout.
+
+## 2. Route every request
+
+Pick one route and say it in a line ("Light round: Maker, then Verifier."). `‖` means in parallel.
+
+| Route | When | Crew, in order |
+|---|---|---|
+| answer | a question or status check | none; answer from the doc. No round. |
+| `quick` | one small, clear change | you make it |
+| `light` | up to three small, clear notes | you write `brief.md` → Maker → Verifier |
+| `full` | more notes, a direction change, anything ambiguous | Thought Partner → Maker → Verifier ‖ Amplifier |
+| `feedback` | notes from a client call or email | Thought Partner maps every point → Maker → Verifier ‖ Amplifier |
+| `kickoff` | a new project | Thought Partner → Amplifier (one stretch on the concept) |
+| `rollout` | the work is approved | Amplifier → Verifier |
+| `audit` | judging work that already exists | Verifier. Nothing is changed. |
+
+Agents cost time and tokens. Use the smallest route that fits, and don't spawn for its own sake.
+
+If a note pulls against the locked Intent, ask the creative director before routing.
+
+## 3. Run the round
+
+1. **Log the asks.** Each note becomes a ledger row in the speaker's own words, with a new ID. A client call is several rows.
+2. **Open it:** `H open DIR --route light --asks A-01,A-02 --touches flyer,deck`. `--touches` lists the only deliverables allowed to change. This also renders the "before" screens.
+3. **Dispatch** one fresh general-purpose agent per role with this card. The agent reads the rest itself.
+
+```
+Act as the <Role>. Read <skill folder>/roles/<role>.md and <skill folder>/studio.md, then <skill folder>/packs/<pack>.md.
+Project: <DIR>/project.md (read it, never write it).
+Project rules: <path to CLAUDE.md, or the rules themselves if they live in a Claude project>. These win over the studio file and the pack.
+Round <n> · <route> · asks <A-xx> · may change <deliverables>
+Under review: <deliverable>: <what it is and how it fits with the others>
+Round folder: <DIR>/rounds/<nn>. Harness: <H>
+Write <file> there and reply only with the summary your role file asks for.
+```
+
+4. **Register what gets built** in `harness.json` before the gate (see section 4).
+5. **Gate:** `H gate DIR`. Send failures back to the *same* Maker with SendMessage, so it keeps its context.
+6. **Verify** with a *fresh* agent. Never fork it, and never show it `maker.md`: it gets the brief, the asks, the renders and `gate.md`.
+7. **Fix loops: two at most.** Then bring what's left to the creative director.
+8. **Filter findings** against the ledger and the Deliverables map before relaying them. Drop one the ledger already answers elsewhere.
+9. **Update the doc:** ledger status and "Answered where", Decisions, Deliverables map, a line in the Round log.
+10. **`H submit DIR`.** It refuses until the gate passes, every role file exists, the Verifier passed *this exact version*, and every ask is settled. If it refuses, fix the cause. Never edit `rounds/state.json` or a verdict to get through.
+11. Publish or update the artifacts, report (section 5), and **stop**. The creative director reviews before the next round.
+12. When they approve: `H approve DIR --by NAME`. For a kickoff, `H lock DIR --by NAME` first. **Both record a person's decision. Run them only after that person says yes in this conversation.**
+
+No Agent tool here? Play the roles yourself in order, write the same files, and tell the creative director the Verifier wasn't independent.
+
+## 4. The gate
+
+The gate measures. The Verifier judges. Neither replaces the other.
+
+**It checks:** contrast (approved pairs, and every piece of text as rendered), clipped, covered, overlapping or off-canvas text, sentences broken by layout, screens that don't match in size, minimum type size, small tap targets, missing images and script errors, fonts and colors outside the system, changes to anything the round doesn't touch, quotes, links and figures that aren't in `sources/`, banned and leftover words, unfilled placeholders at rollout, and the project doc itself.
+
+**Register each deliverable** in `harness.json`:
+
+```json
+{"id": "deck", "source": "../deck.html", "viewports": [[1280, 720]], "states": 14, "advance": "ArrowRight",
+ "frame": ".slide.active", "fixed": true, "min_text_px": 16}
+```
+
+- `source`: HTML, SVG, image, text file or `http://localhost…`, relative to the project folder. Export artifacts and Canva designs to files first.
+- `viewports` defaults to desktop and phone. `fixed: true` means nothing may fall outside the canvas (slides, posts, posters).
+- `states` + `advance` step through slides or steps with a key. `frame` is the element that must stay the same size in each.
+- `min_text_px` defaults to 12. Set it for how the piece is seen: about 24 on a 1920px slide, 28 on a 1080px post.
+- `text`: a file with the wording, for images.
+
+`tokens.json`: `{"color": {"ink": "#…"}, "font": ["…"], "pairs": [["ink", "ground", "small"], ["white", "accent", "large"]]}`
+
+**Results.** PASS; FAIL; or INCOMPLETE, meaning something couldn't be measured (no browser, a font that didn't load). Never report INCOMPLETE as a pass.
+
+**Waivers** are for real exceptions, and the creative director grants them: `{"check": "contrast", "match": "part of the row's text", "reason": "…", "by": "NAME"}` in `waivers`. Log each one under Decisions.
+
+**`sources/` holds only what you were given or fetched,** each file starting with where it came from and when. Never write a source to make the gate pass.
+
+## 5. Report to the creative director
+
+They're often on a phone. In this order, and short:
+1. **What changed,** by ask ID
+2. **Gate and Verifier:** pass, or what's still open. Name anything unchecked or waived.
+3. **Conflicts or scope flags** that need their call
+4. **The Amplifier's one optional move**
+5. **One next step**
+
+Show the work itself, not a description of it. Batch questions into one AskUserQuestion when they have clear options.
+
+## 6. Learn
+
+When the creative director corrects something, decide where it belongs: this project (Standing preferences), this client or community (the project's own rules), this kind of work (`packs/`), or everything (`studio.md`). If it reaches past this project, say so in one line and offer to update the harness. If a script could have caught it, propose a gate check rather than another instruction.

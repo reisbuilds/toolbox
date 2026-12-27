@@ -1,154 +1,99 @@
 # toolbox
 
-A collection of reusable Claude Code skills for building, designing, and documenting
-projects. Each skill is a multi-agent orchestrator — a puppeteer that sequences
-specialized sub-agents, each owning one job in the pipeline.
+Reusable Claude Code skills for designing and presenting work.
 
----
+## Design harness
 
-## Skills
-
-### `/design-lifecycle` — Design Lifecycle Orchestrator
-
-Maps to the **Double Diamond design process**. Takes any project and produces a
-complete design brief by running five agents in sequence — from raw project analysis
-through to a polished design handoff document.
-
-#### Agents
-
-| # | Agent | Role | Phase |
-|---|-------|------|-------|
-| 1 | **Thinking Partner** | Reads the codebase, classifies app genre and platform, maps core user flows, defines tone keywords, frames the design problem | Discover & Define |
-| 2 | **Inspiration** | Queries Mobbin MCP for real UI screenshots; falls back to WebSearch. Distills nav patterns, color direction, typography, layout, and CTA conventions from production apps in the same genre | Discover → Develop |
-| 3 | **Maker** | Generates a full design token set (color palette, type scale, spacing, shadows) and a component specification with ASCII wireframe layouts for every core flow | Develop |
-| 4 | **Verifier** | Checks UI state coverage, WCAG AA contrast ratios, touch target sizes, design system consistency, and component-to-flow alignment | Before Delivery |
-| 5 | **Amplifier** | Synthesizes all prior outputs into a single canonical `DESIGN_BRIEF.md` — design philosophy, token reference, component spec, verification status, and rationale | Deliver & Operate |
-
-#### Output Files
+One studio process for every design project. You're the creative director. It routes each request to a small team, keeps track of what was asked, and won't bring work to review until measured checks pass.
 
 ```
-.design/
-  design-tokens.md          Color palette, typography scale, spacing, shadows
-  component-suggestions.md  Component hierarchy, screen layouts, interaction patterns
-  verification-report.md    ✅/⚠️/❌ checks: states, contrast, coverage, consistency
-DESIGN_BRIEF.md             Canonical design handoff — philosophy, tokens, components, rationale
+your request
+   │
+   ▼
+orchestrator ── picks a route ── logs each ask in your words
+   │
+   ├─ Thought Partner   the why: research, intent, brief, conflicts
+   ├─ Maker             builds exactly the brief
+   ├─ GATE              scripts measure the rendered result
+   ├─ Verifier          fresh eyes judge what scripts can't
+   └─ Amplifier         one bolder move; after approval, carries it outward
+   │
+   ▼
+your review ── approve, or send notes for the next round
 ```
 
-#### Usage
+### Install
 
 ```
-/design-lifecycle
-/design-lifecycle <focus area>
+/plugin install design-harness --marketplace reisbuilds/toolbox
 ```
 
-Examples:
-```
-/design-lifecycle
-/design-lifecycle onboarding flow
-/design-lifecycle checkout and payment
-/design-lifecycle dashboard and analytics
-```
+Needs Python 3 and Node. The rendered checks also need Playwright with Chromium. Without it the gate says INCOMPLETE, never PASS.
 
-#### Mobbin MCP Setup
+### Use
 
-The Inspiration agent uses [Mobbin](https://mobbin.com) to pull real UI screenshots
-from production apps. Requires an active paid Mobbin plan. Falls back to WebSearch
-automatically if not configured.
+Just describe the work: "Start a design project for this app", "Here are the client's notes from today", "Audit this landing page". Or start with a shortcut:
 
-```bash
-claude mcp add mobbin --transport http https://api.mobbin.com/mcp
-npx -y mobbin-mcp auth
-```
+| Command | Starts |
+|---|---|
+| `/design-harness` | anything |
+| `/design-lifecycle [focus]` | product UI: direction, tokens, key screens, brief |
+| `/project-showcase [focus]` | documentation, case study or deck |
 
-Full setup: [`.claude/skills/design-lifecycle/README.md`](.claude/skills/design-lifecycle/README.md)
+### Routes
 
----
+| Route | When | Team |
+|---|---|---|
+| quick | one small, clear change | orchestrator |
+| light | up to three clear notes | Maker, Verifier |
+| full | more notes, or a change of direction | everyone |
+| feedback | notes from a client call | everyone; every point gets mapped |
+| kickoff | a new project | Thought Partner, Amplifier. You approve the intent. |
+| rollout | the work is approved | Amplifier, Verifier |
+| audit | judging existing work | Verifier; nothing changes |
 
-### `/project-showcase` — Project Showcase Orchestrator
+### Craft packs
 
-Takes any existing project and produces three portfolio-ready artifacts — comprehensive
-documentation, a portfolio case study, and a Marp slide deck — by running four agents
-in sequence.
+| Pack | For |
+|---|---|
+| `product-ui` | apps, sites, dashboards, design systems |
+| `brand-social` | visual systems, social templates, Canva kits, client decks |
+| `story-deck` | documentation, case studies, decks |
 
-#### Agents
+New kind of work? Copy a pack in `packs/` and change it. The process stays the same.
 
-| # | Agent | Job | Output |
-|---|-------|-----|--------|
-| 1 | **Analyst** | Reads the project: tech stack, architecture, features, interesting decisions, challenges, code quality signals. Produces a structured Project Profile passed to all subsequent agents | Internal context |
-| 2 | **Docs Writer** | Writes comprehensive documentation: overview, architecture, setup, usage, design decisions, known limitations, and roadmap. Honest, scannable, developer-quality | `showcase/DOCUMENTATION.md` |
-| 3 | **Case Study** | Writes a portfolio case study narrative: context → problem → process & decisions → solution → outcomes → reflection. First-person, specific, no buzzwords | `showcase/CASE_STUDY.md` |
-| 4 | **Deck Builder** | Writes a Marp markdown slide deck (10–12 slides): cover, problem, solution, architecture, key decisions, challenges, outcomes, next steps, close. Renderable to PDF or HTML | `showcase/DECK.md` |
+Anything particular to one client, audience or community belongs in that project's own rules (`CLAUDE.md` or Claude project instructions). The harness reads those first, and they win over the studio file and the packs.
 
-#### Output Files
+### What the gate measures
 
-```
-showcase/
-  DOCUMENTATION.md   Comprehensive technical and usage documentation
-  CASE_STUDY.md      Portfolio case study: problem → process → solution → outcomes
-  DECK.md            Marp slide deck — render to PDF or HTML with Marp CLI
-```
+Contrast as rendered, clipped, covered, overlapping and off-canvas text, sentences broken by layout, slides that don't match in size, type size, tap targets, missing images, script errors, fonts and colors outside the system, changes nobody asked for, and quotes, links and figures that aren't in your sources.
 
-#### Usage
+It can't tell you if the work is any good. That's what the Verifier and you are for.
+
+### Each project keeps
 
 ```
-/project-showcase
-/project-showcase <focus area>
+design/
+  project.md      intent, asks ledger, decisions, deliverables, round log
+  tokens.json     palette, fonts, approved color pairs
+  harness.json    what gets checked, and any waivers
+  sources/        what quotes, links and figures are checked against
+  rounds/01/      brief, change list, gate report, verdict, before and after renders
 ```
 
-Examples:
-```
-/project-showcase
-/project-showcase authentication flow
-/project-showcase API design
-/project-showcase the onboarding experience
-```
+**Keep client projects out of public repos, including this one.**
 
-#### Rendering the Deck
+### Change it
 
-```bash
-# Render to PDF
-npx @marp-team/marp-cli showcase/DECK.md --pdf -o showcase/deck.pdf
+| To change | Edit |
+|---|---|
+| taste, voice, credit | [`studio.md`](plugins/design-harness/skills/design-harness/studio.md) |
+| how one kind of work is done | [`packs/`](plugins/design-harness/skills/design-harness/packs) |
+| what each role does | [`roles/`](plugins/design-harness/skills/design-harness/roles) |
+| what's measured or blocked | [`scripts/`](plugins/design-harness/skills/design-harness/scripts), then `python3 plugins/design-harness/tests/run.py` |
 
-# Render to self-contained HTML
-npx @marp-team/marp-cli showcase/DECK.md -o showcase/deck.html
-```
+Raise `version` in `plugin.json` with each change so installed copies update.
 
-VS Code: install [Marp for VS Code](https://marketplace.visualstudio.com/items?itemName=marp-team.marp-vscode) for live preview and export.
+## Older output
 
-Full setup: [`.claude/skills/project-showcase/README.md`](.claude/skills/project-showcase/README.md)
-
----
-
-## Installing Skills
-
-### All skills at once (global)
-
-```bash
-git clone https://github.com/reisbuilds/toolbox
-cp -r toolbox/.claude/skills/. ~/.claude/skills/
-```
-
-### Individual skill (global — available in all projects)
-
-```bash
-cp -r .claude/skills/design-lifecycle ~/.claude/skills/
-cp -r .claude/skills/project-showcase ~/.claude/skills/
-```
-
-### Individual skill (per-project)
-
-```bash
-cp -r .claude/skills/design-lifecycle <your-project>/.claude/skills/
-cp -r .claude/skills/project-showcase <your-project>/.claude/skills/
-```
-
-Once installed globally, invoke any skill by name in any Claude Code session.
-
----
-
-## Skill Reference
-
-| Skill | Command | Agents | Primary Output |
-|-------|---------|--------|----------------|
-| Design Lifecycle | `/design-lifecycle` | 5 | `DESIGN_BRIEF.md` + `.design/` |
-| Project Showcase | `/project-showcase` | 4 | `showcase/` (docs, case study, deck) |
+`.design/`, `DESIGN_BRIEF.md` and `showcase/` were made by the first versions of these skills and describe those versions. The contrast figures in `.design/` and `DESIGN_BRIEF.md` were estimated, and several are wrong.
