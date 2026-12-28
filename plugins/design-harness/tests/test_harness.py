@@ -112,6 +112,27 @@ class Process(Base):
         self.assertEqual(code, 0, out)
         self.assertIn("Round 8 open", out)
 
+    def test_an_ask_can_join_an_open_round(self):
+        self.lock(); self.ask("A-01")
+        run("open", self.d, "--route", "quick", "--asks", "A-01", "--touches", "page")
+        self.assertIn("not in the ledger", run("add", self.d, "--asks", "A-02")[1])
+        self.assertIn("already in round 1", run("add", self.d, "--asks", "A-01")[1])
+        self.ask("A-02")
+        code, out = run("add", self.d, "--asks", "A-02", "--touches", "page,card")
+        self.assertEqual(code, 0, out)
+        s = json.loads((self.d / "rounds/state.json").read_text())
+        self.assertEqual((s["asks"], s["touches"]), (["A-01", "A-02"], ["page", "card"]))
+        self.assertEqual({r["ID"]: r["Status"] for r in H.Doc(self.d).asks()}, {"A-01": "in progress", "A-02": "in progress"})
+        self.assertIn("added since it opened: A-02", run("status", self.d)[1])
+        self.assertIn("A-02 is still 'in progress'", run("submit", self.d)[1])
+
+    def test_an_answered_ask_or_a_closed_round_takes_no_additions(self):
+        self.lock(); self.ask("A-01")
+        self.assertIn("is closed", run("add", self.d, "--asks", "A-01")[1])
+        run("open", self.d, "--route", "quick", "--asks", "A-01", "--touches", "page")
+        self.ask("A-02", "done", "page")
+        self.assertIn("Log the new request as a new ask", run("add", self.d, "--asks", "A-02")[1])
+
     def test_contrast_rounds_down(self):
         self.assertEqual(H.contrast("#000", "#FFFFFF"), 21.0)
         self.assertLess(H.contrast("#777777", "#FFFFFF"), 4.5)
@@ -228,6 +249,46 @@ class Gate(Base):
         self.assertEqual(run("approve", self.d, "--by", "Sam")[0], 0)
         self.assertIn("· closed", (self.d / "project.md").read_text())
 
+    def test_a_late_ask_needs_the_brief_and_a_new_verdict(self):
+        self.page(); self.start()
+        r = self.d / "rounds/01"
+        run("gate", self.d)
+        gid = json.loads((r / "gate.json").read_text())["id"]
+        verdict = f"VERDICT: PASS\nGATE: {gid}\nA-01 answered. A-02 is not in this round.\n"
+        for f, t in (("brief.md", "A-01"), ("maker.md", "Notes"), ("verifier.md", verdict)):
+            (r / f).write_text(t)
+        settle = lambda: (self.d / "project.md").write_text(re.sub(r"\| (?:open|in progress) \| *\|", "| done | page |", (self.d / "project.md").read_text()))
+        settle()
+        code, out = run("submit", self.d)
+        self.assertEqual(code, 0, out)
+        self.ask("A-02")
+        self.assertIn("back in progress", run("add", self.d, "--asks", "A-02")[1])
+        self.assertEqual(run("approve", self.d, "--by", "Sam")[0], 1)
+        settle()
+        out = run("submit", self.d)[1]
+        self.assertIn("brief.md doesn't mention it", out)
+        self.assertIn("from before A-02 was added", out)
+        (r / "brief.md").write_text("A-01, A-02")
+        run("gate", self.d)
+        gid = json.loads((r / "gate.json").read_text())["id"]
+        (r / "verifier.md").write_text(f"VERDICT: PASS\nGATE: {gid}\nA-01 and A-02 answered.\n")
+        code, out = run("submit", self.d)
+        self.assertEqual(code, 0, out)
+
+    def test_widening_a_round_needs_a_reason_and_leaves_a_trace(self):
+        self.page(); self.page(id="menu"); self.start()
+        self.page(GOOD.replace("Bring a friend", "Bring everybody along today"), id="menu")
+        self.assertIn("doesn't touch it", run("gate", self.d)[1])
+        r = self.d / "rounds/01"
+        (r / "verifier.md").write_text("VERDICT: PASS\nGATE: x\nA-01")
+        self.assertIn("needs a reason", run("add", self.d, "--touches", "menu")[1])
+        self.assertEqual(run("add", self.d, "--touches", "menu", "--why", "The new title shows here too.")[0], 0)
+        self.assertIn("may already change", run("add", self.d, "--touches", "menu", "--why", "Again")[1])
+        self.assertNotIn("doesn't touch it", run("gate", self.d)[1])
+        self.assertTrue(any("The new title shows here too." in x for x in self.rows("look")))
+        self.assertIn("widened to change menu", H.Doc(self.d).section("Decisions"))
+        self.assertIn("from before menu was added", run("submit", self.d)[1])
+
     def test_untouched_deliverable_may_not_change(self):
         self.page(); self.page(id="flyer"); self.start(touches="page")
         self.page(GOOD.replace("Bring a friend", "Surprise redesign"), id="flyer")
@@ -243,6 +304,69 @@ class Gate(Base):
         self.page(); self.start(); self.edit("- Goal: Something real", "- Goal: Something else")
         run("gate", self.d)
         self.assertTrue(any("locked Intent changed" in r for r in self.rows()))
+
+    def test_a_kickoff_lists_faults_the_work_came_with(self):
+        pale = GOOD.replace("<p>Visit", "<p style='color:#999'>Visit")
+        self.page(pale); self.fill_intent(); self.ask("A-01")
+        self.assertEqual(run("open", self.d, "--route", "kickoff", "--asks", "A-01", "--touches", "")[0], 0)
+        r = self.d / "rounds/01"
+        for f in ("brief.md", "amplifier.md"):
+            (r / f).write_text("Notes")
+        (r / "directions.md").write_text("## A: One\nx\n## B: Two\nx\n")
+        run("choose", self.d, "--direction", "A", "--by", "Sam")
+        doc = self.d / "project.md"
+        doc.write_text(doc.read_text().replace('"make it warmer" | in progress |  |', '"make it warmer" | done | brief |').replace('"make it warmer" | in progress | |', '"make it warmer" | done | brief |'))
+        self.page(pale.replace("Bring a friend", "Bring everybody along with you today"))
+        self.assertIn("doesn't touch it", run("gate", self.d)[1])
+        self.assertIn("the gate is FAIL", run("submit", self.d)[1])  # changed work gets no pass
+        self.page(pale)
+        code, out = run("submit", self.d)
+        self.assertEqual(code, 0, out)
+        self.assertIn("were in the work before", out)
+        self.assertEqual(run("lock", self.d, "--by", "Sam")[0], 0)
+        self.assertEqual(run("approve", self.d, "--by", "Sam")[0], 0)
+        run("open", self.d, "--route", "light", "--asks", "A-01", "--touches", "page")
+        self.assertIn("the gate is FAIL", run("submit", self.d)[1])  # the first build has to clear them
+
+    def test_the_first_screen_is_counted_beside_the_last_version(self):
+        self.page(GOOD)
+        self.start()
+        self.page(GOOD.replace("</main>", "<p>One more <b>bold</b> thing</p><a href='#x' style='display:block'>Go</a><p style='margin-top:3000px'>Far below</p></main>"))
+        run("gate", self.d)
+        row = next(r for r in self.rows("look") if r.startswith("density"))
+        self.assertIn("6 lines", row)  # the bold word is part of its line, and what's below the fold isn't in view
+        self.assertIn("2 controls", row)
+        self.assertIn("was 4 lines", row)
+
+    def test_new_lines_are_listed_and_old_ones_are_not(self):
+        self.page(GOOD)
+        self.start()
+        self.page(GOOD.replace("</main>", "<p>A short <i>new</i> line</p></main>"))
+        run("gate", self.d)
+        report = sorted(self.d.glob("rounds/*/gate.md"))[-1].read_text()
+        self.assertIn("read each one out loud (1)", report)
+        self.assertIn("- A short new line", report)
+
+    def test_a_line_about_the_file_is_flagged(self):
+        self.gate(GOOD.replace("</main>", "<p>A 24-second tour of the map on a phone. It has no sound.</p></main>"))
+        self.assertTrue(any("describes the file" in r for r in self.rows("warn")))
+        self.page(GOOD.replace("</main>", "<p>Ride a line into another universe, then follow Spider-Man across.</p></main>"))
+        run("gate", self.d)
+        self.assertFalse(any("describes the file" in r for r in self.rows("warn")))
+
+    def test_submit_asks_a_person_about_crowding(self):
+        self.page(GOOD)
+        self.start()
+        run("gate", self.d)
+        gid = json.loads((self.d / "rounds/01/gate.json").read_text())["id"]
+        for f in ("brief.md", "maker.md"):
+            (self.d / "rounds/01" / f).write_text("A-01")
+        (self.d / "rounds/01/verifier.md").write_text(f"VERDICT: PASS\nGATE: {gid}\n\nA-01 answered")
+        self.edit("| in progress |  |", "| done | page |")
+        code, out = run("submit", self.d)
+        self.assertFalse(code, out)
+        self.assertIn("Ask them if the first screen is crowded", out)
+        self.assertIn("page@390x844", out)
 
     def test_low_contrast(self):
         self.assertIn("contrast:", self.gate(GOOD.replace("<p>Visit", "<p style='color:#999'>Visit"))[1])
@@ -263,6 +387,49 @@ class Gate(Base):
         self.page(GOOD.replace("</main>", panel.format("role=dialog ")))
         run("gate", self.d)
         self.assertNotIn("covered", "".join(self.rows()))
+
+    MAP = ("<div id=win style='position:relative;width:300px;height:200px;overflow:hidden'><div id=map style='position:absolute;width:3000px;height:900px'>"
+           "<b style='position:absolute;left:20px;top:20px'>Home stop</b><b style='position:absolute;left:2000px;top:20px'>Far stop</b>{}</div></div>")
+
+    def test_a_map_people_drag_is_not_cut_off(self):
+        page = GOOD.replace("</main>", self.MAP.format("") + "</main>")
+        self.assertIn("clipped", self.gate(page)[1])
+        self.page(page, pan="#map")
+        run("gate", self.d)
+        self.assertEqual("".join(self.rows()), "")
+        self.assertTrue(any("1 label(s)" in r and "weren't measured" in r for r in self.rows("look")))
+
+    def test_faults_in_view_on_a_map_still_fail(self):
+        bad = "<b style='position:absolute;left:24px;top:22px'>Other stop</b><b style='position:absolute;left:20px;top:90px;color:#aaa'>Pale stop</b>"
+        fails = self.gate(GOOD.replace("</main>", self.MAP.format(bad) + "</main>"), pan="#map")[1]
+        self.assertIn("text-overlap", fails)
+        self.assertIn("contrast:", fails)
+
+    def test_small_stops_on_a_map_are_counted_not_failed(self):
+        stop = "<button style='position:absolute;left:90px;top:90px;min-height:0;height:12px;width:12px;padding:0'></button>"
+        self.assertEqual(self.gate(GOOD.replace("</main>", self.MAP.format(stop) + "</main>"), pan="#map")[1], "")
+        self.assertTrue(any("under 24px at this zoom" in r for r in self.rows("look")))
+
+    def test_a_label_under_a_panel_on_a_map_is_for_the_eye(self):
+        panel = "<div style='position:absolute;left:0;top:0;width:200px;height:60px;background:#fff'>Details</div>"
+        page = GOOD.replace("</main>", self.MAP.format("").replace("</div></div>", "</div>" + panel + "</div>") + "</main>")
+        self.assertEqual(self.gate(page, pan="#map")[1], "")
+        self.assertTrue(any("sit under a panel" in r for r in self.rows("look")))
+
+    def test_an_open_modal_is_measured_on_its_own(self):
+        dialog = "<p style='color:#ccc'>Behind</p><dialog id=d><p style='color:{}'>In front</p></dialog><script>d.showModal()</script></main>"
+        self.assertEqual(self.gate(GOOD.replace("</main>", dialog.format("#111")))[1], "")
+        self.page(GOOD.replace("</main>", dialog.format("#ccc")))
+        run("gate", self.d)
+        self.assertIn("In front", "".join(self.rows()))
+
+    def test_text_further_down_a_scrolling_panel_is_measured(self):
+        panel = "<div style='height:90px;overflow:auto'><div style='height:400px'>Top</div><p style='color:{}'>Last line</p></div><p>After it</p></main>"
+        self.assertEqual(self.gate(GOOD.replace("</main>", panel.format("#111")))[1], "")
+        self.assertFalse(any("contrast:" in r for r in self.rows("look")), self.rows("look"))
+        self.page(GOOD.replace("</main>", panel.format("#ccc")))
+        run("gate", self.d)
+        self.assertIn("Last line", "".join(self.rows()))
 
     def test_screen_reader_text_is_not_a_layout_fault(self):
         vh = "<span style='position:absolute;width:1px;height:1px;overflow:hidden;white-space:nowrap'>Copy link: <b>to this page</b></span>"

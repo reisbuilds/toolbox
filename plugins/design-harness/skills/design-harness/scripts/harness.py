@@ -4,6 +4,8 @@
   harness.py init    DIR --name "Client" [--packs product-ui,story-deck]
   harness.py status  DIR
   harness.py open    DIR --route light --asks A-01,A-02 [--touches deck,flyer]
+  harness.py add     DIR --asks A-05 [--touches card]     an ask that arrives while the round is open
+  harness.py add     DIR --touches menu --why "…"         a screen this round has to change after all
   harness.py choose  DIR --direction B --by NAME [--note "their words"]   the creative director's pick
   harness.py gate    DIR              run every check; write gate.md in the round folder
   harness.py submit  DIR              gate + required files + verdict; then "in review"
@@ -35,6 +37,9 @@ COLS = ["ID", "Date", "From", "Their words", "Status", "Answered where", "Verifi
 BANNED = ["lorem ipsum", "leverage", "seamless", "synergy", "synergistic", "holistic", "scalable solution",
           "best-in-class", "cutting-edge", "game-changing", "elevate your", "unlock the power"]
 LEFTOVER = r"\b(TODO|TBD|FIXME|XXX)\b"
+# Wording that describes the file instead of telling a visitor what's in it.
+FILE_TALK = (r"\b(?:(?:has|with|there'?s|there is) no (?:sound|audio)|\d+[- ]second (?:\w+ )?(?:video|tour|version|demo|clip|animation|loop)"
+             r"|(?:this|the) (?:image|picture|screenshot|video|gif|animation|diagram|illustration) (?:above |below )?(?:shows|depicts|illustrates))\b")
 
 
 class Stop(Exception):
@@ -222,7 +227,7 @@ def node(args_json, flag=None):
 def render(project, out):
     items = [{"id": d["id"], "target": project.target(d), "viewports": d.get("viewports", [[1440, 900], [390, 844]]),
               "states": d.get("states", 1), "advance": d.get("advance"), "frame": d.get("frame"),
-              "fixed": d.get("fixed", False), "settle": d.get("settle")}
+              "fixed": d.get("fixed", False), "pan": d.get("pan"), "settle": d.get("settle")}
              for d in project.deliverables if project.kind(d) == "page" and project.exists(d)]
     if out.exists():
         shutil.rmtree(out)
@@ -341,6 +346,13 @@ def check_screens(p, screens, tokens, rep):
             rep.add("fail", "contrast", name, f"{el} \"{t['text'][:50]}\" {fg} on {bg} is {t['ratio']}:1, needs {need}:1", (s["id"], el, fg, bg))
         if unknown:
             rep.add("look", "contrast", name, f"{unknown} piece(s) of text over a photo, gradient or shape; judge by eye")
+        moved = s.get("surface") or {}
+        if moved.get("under"):
+            rep.add("look", "layout", name, f"{moved['under']} label(s) on the movable surface sit under a panel or control; judge by eye")
+        if moved.get("tiny"):
+            rep.add("look", "tap target", name, f"{moved['tiny']} target(s) on the movable surface are under 24px at this zoom; can a finger still pick one?")
+        if moved.get("away"):
+            rep.add("look", "layout", name, f"{moved['away']} label(s) on the movable surface are out of view here and weren't measured")
         for el, text, bw, bh in s["targets"]:
             if d.get("fixed") or min(bw, bh) >= 44:
                 continue
@@ -385,6 +397,9 @@ def check_scope(p, rep):
     """Nothing changed that wasn't asked."""
     before, after = p.round_dir / "before", p.round_dir / "after"
     touches = set(p.state.get("touches", []))
+    for w in p.state.get("added", []):
+        if w["touches"] and not w["asks"]:
+            rep.add("look", "scope", ", ".join(w["touches"]), f"added to this round after it opened: {w['why']}")
     pairs = [(b, after / b.name) for b in sorted(before.glob("*.png"))] if before.exists() else []
     if len(pairs) < p.state.get("before", 0):
         rep.add("unchecked", "scope", "before/", f"{p.state['before'] - len(pairs)} of this round's before renders are missing, so changes can't be compared")
@@ -449,6 +464,46 @@ def check_copy(p, screens, rep):
             rep.add("pass", "copy", i, "quotes, links and wording check out against sources")
 
 
+def facts(screens):
+    """What a person meets on each screen: how much is in view before they scroll, and every line."""
+    return {s["name"]: {"first": s["first"], "lines": s["lines"]} for s in screens if "first" in s}
+
+
+def busy(f):
+    return ", ".join(f"{f[k]} {k if f[k] != 1 else k[:-1]}" for k in ("lines", "words", "controls"))
+
+
+def check_reading(p, screens, rep):
+    """Counts for the two things only a person can judge: is the first screen crowded, and does each new line sound human?
+    Returns the questions to put to the creative director, and the new lines to read out."""
+    f = p.round_dir / "before" / "facts.json"
+    old, touches, asks, fresh = json.loads(f.read_text()) if f.exists() else {}, p.state.get("touches", []), [], {}
+    ids = [d["id"] for d in p.deliverables if p.kind(d) == "page" and (d["id"] in touches or p.state["route"] in ("audit", "kickoff"))]
+    groups, was = {}, {}
+    for s in screens:
+        if s["id"] in ids and "first" in s:
+            groups.setdefault((s["id"], re.sub(r"-\d+$", "", s["name"])), []).append(s)
+    for name, v in old.items():
+        was.setdefault(name.split("@")[0], set()).update(plain(x) for x in v["lines"])
+    for (i, _), shots in groups.items():
+        s = max(shots, key=lambda x: x["first"]["words"] + x["first"]["lines"])  # a deck is judged by its busiest slide
+        now, then = s["first"], (old.get(s["name"]) or {}).get("first")
+        what = busy(now) + " in view before scrolling" + (f"; was {busy(then)}" if then and then != now else "; same as before" if then else "")
+        rep.add("look", "density", s["name"], what)
+        asks.append(f"{s['name']}: {what}")
+        for x in shots:
+            for line in x["lines"]:
+                if re.search(r"[A-Za-z]{2}", line) and plain(line) not in was.get(i, set()):
+                    fresh.setdefault(i, {}).setdefault(plain(line), line)
+    if p.state["route"] in ("audit", "kickoff"):
+        fresh = {}
+    for i in ids:
+        for x in dict.fromkeys(x for (d, _), shots in groups.items() if d == i for s in shots for x in s["lines"]):
+            if re.search(FILE_TALK, plain(x)):
+                rep.add("warn", "wording", i, f"describes the file, not what's in it: \"{x[:90]}\"")
+    return asks, {i: list(v.values()) for i, v in fresh.items()}
+
+
 def fingerprint(p, screens):
     """Changes whenever a deliverable, its local assets or the tokens change."""
     files, live = {p.dir / p.cfg.get("tokens", "tokens.json")}, []
@@ -491,6 +546,7 @@ def run_gate(p):
         check_screens(p, screens, tokens, rep)
         check_scope(p, rep)
     check_copy(p, screens, rep)
+    rep.density, rep.fresh = check_reading(p, screens, rep)
     rep.finish()
     rep.waive(p.cfg.get("waivers", []))
     gid = fingerprint(p, screens)
@@ -507,6 +563,8 @@ def write_report(p, rep, gid):
         if rows:
             out += [f"## {title} ({len(rows)})", "", "| Check | Where | What |", "|---|---|---|"]
             out += [f"| {r['check']} | {r['where']} | {r['what'].replace('|', '/')} |" for r in rows] + [""]
+    for i, lines in rep.fresh.items():
+        out += [f"## New lines in {i}: read each one out loud ({len(lines)})", ""] + [f"- {x}" for x in lines] + [""]
     p.round_dir.mkdir(parents=True, exist_ok=True)
     (p.round_dir / "gate.md").write_text("\n".join(out))
     (p.round_dir / "gate.json").write_text(json.dumps({"id": gid, "result": rep.result, "rows": rep.rows}, indent=1) + "\n")
@@ -531,7 +589,8 @@ def cmd_status(a):
     p = Project(a.dir)
     s = p.state
     print(f"{p.cfg['name']} · packs: {', '.join(p.cfg.get('packs', [])) or 'none'} · Intent {'locked' if p.doc.locked else 'draft'}")
-    print(f"Round {s['round']} · {s.get('route', '-')} · {s['status']}")
+    late = [i for x in s.get("added", []) for i in x["asks"]]
+    print(f"Round {s['round']} · {s.get('route', '-')} · {s['status']}" + (f" · added since it opened: {', '.join(late)}" if late else ""))
     for r in p.doc.asks():
         if not r["Status"].lower().startswith(("done", "declined")):
             print(f"  {r['ID']} [{r['Status']}] {r['From']}: {r['Their words']}")
@@ -573,13 +632,61 @@ def cmd_open(a):
     p.state = {"round": p.state["round"] + 1, "route": a.route, "asks": asks, "touches": touches, "status": "in progress",
                "intent": p.doc.intent_hash() if p.doc.locked else None}
     p.round_dir.mkdir(parents=True, exist_ok=True)
-    _, err = render(p, p.round_dir / "before")
+    screens, err = render(p, p.round_dir / "before")
+    (p.round_dir / "before" / "facts.json").write_text(json.dumps(facts(screens), ensure_ascii=False) + "\n")
     p.state["before"] = len(list((p.round_dir / "before").glob("*.png")))
     p.save_state()
     print(f"Round {p.state['round']} open: {p.round_dir}")
     print("Needs: " + (", ".join(ROUTES[a.route]) or "no role files") + ", and a passing gate.")
     if err:
         print(f"Warning: no before renders ({err}), so scope can't be compared.")
+
+
+def cmd_add(a):
+    """People think of things while the work is under way. Make it count: the round isn't done until it's answered."""
+    p = Project(a.dir)
+    if p.state["status"] == "closed":
+        raise Stop(f"Round {p.state['round']} is closed. Open a new round for this.")
+    bad = p.doc.lint()
+    if bad:
+        raise Stop("Fix project.md first:\n  " + "\n  ".join(bad))
+    asks = list(dict.fromkeys(x.strip() for x in a.asks.split(",") if x.strip()))
+    touches = [x.strip() for x in a.touches.split(",") if x.strip()]
+    if not asks and not touches:
+        raise Stop("Name the new asks (--asks A-05,...).")
+    if not asks and not a.why.strip():
+        raise Stop("Widening a round without a new ask needs a reason (--why). It's logged, shown in the gate report and checked by the Verifier.")
+    rows = {r["ID"]: r for r in p.doc.asks()}
+    for i in asks:
+        if i not in rows:
+            raise Stop(f"{i} is not in the ledger. Log it in the speaker's words first.")
+        if i in p.state["asks"]:
+            raise Stop(f"{i} is already in round {p.state['round']}.")
+        if rows[i]["Status"].lower().startswith(("done", "declined")):
+            raise Stop(f"{i} is already '{rows[i]['Status']}'. Log the new request as a new ask.")
+    for i in asks:
+        rows[i]["Status"] = "in progress"
+    p.doc.write_asks(list(rows.values()))
+    new = [t for t in touches if t not in p.state["touches"]]
+    verdict = p.round_dir / "verifier.md"
+    if not asks and not new:
+        raise Stop(f"Round {p.state['round']} may already change {', '.join(touches)}.")
+    if not asks:
+        line = f"- {today()}: round {p.state['round']} widened to change {', '.join(new)}. {a.why.strip()}"
+        p.doc.replace("Decisions", (p.doc.section("Decisions") or "").rstrip("\n") + "\n" + line)
+    p.state.setdefault("added", []).append({"asks": asks, "touches": new, "on": today(), "why": a.why.strip(),
+                                            "verdict": file_hash(verdict) if verdict.exists() else None})
+    p.state["asks"] += asks
+    p.state["touches"] += new
+    was = p.state["status"]
+    p.state["status"] = "in progress"
+    p.save_state()
+    print(f"Round {p.state['round']} now " + " and ".join(([f"also answers {', '.join(asks)}"] if asks else []) + ([f"may change {', '.join(new)}"] if new else [])) + ".")
+    if was == "in review":
+        print("It was in review, so it's back in progress.")
+    todo = [w for f, w in (("brief.md", "add it to brief.md"), ("maker.md", "tell the Maker"), ("verifier.md", "verify after it's built")) if f in ROUTES[p.state["route"]]]
+    if todo and asks:
+        print("Next: " + ", ".join(todo) + ".")
 
 
 def show(rep, gid):
@@ -621,6 +728,14 @@ def cmd_gate(a):
     return {"PASS": 0, "FAIL": 1, "INCOMPLETE": 2}[rep.result]
 
 
+def already_there(p, rep):
+    """A kickoff builds nothing, so faults on screens that existed when it opened came with the work.
+    If a screen changed since then, the scope check fails, and that is never counted here."""
+    was = {f.stem for f in (p.round_dir / "before").glob("*.png")}
+    return [r for r in rep.rows if r["level"] == "fail" and r["check"] in ("contrast", "layout", "type size", "tap target", "render")
+            and re.sub(r" and \d+ more$", "", r["where"]) in was]
+
+
 def cmd_submit(a):
     p = Project(a.dir)
     rep, gid = run_gate(p)
@@ -628,7 +743,10 @@ def cmd_submit(a):
     wait = p.awaiting_choice()
     if wait:
         stop.append(wait)
-    if rep.result != "PASS" and route != "audit":  # an audit reports problems; it doesn't have to be free of them
+    old = already_there(p, rep) if route == "kickoff" else []
+    if old and rep.count("fail") == len(old) and not rep.count("unchecked"):
+        print(f"{len(old)} fault(s) were in the work before this project started. They're in gate.md, and the first round that builds has to clear them.")
+    elif rep.result != "PASS" and route != "audit":  # an audit reports problems; it doesn't have to be free of them
         stop.append(f"the gate is {rep.result} ({rep.count('fail')} to fix, {rep.count('unchecked')} unchecked); see gate.md")
     for f in ROUTES[route]:
         if f != "directions.md" and not (p.round_dir / f).exists():
@@ -647,6 +765,13 @@ def cmd_submit(a):
         for i in p.state["asks"]:
             if i not in t:
                 stop.append(f"verifier.md doesn't mention {i}")
+    brief = p.round_dir / "brief.md"
+    for late in p.state.get("added", []):
+        for i in late["asks"]:
+            if brief.exists() and i not in brief.read_text():
+                stop.append(f"{i} was added after the round opened, and brief.md doesn't mention it")
+        if late["verdict"] and v.exists() and file_hash(v) == late["verdict"]:
+            stop.append(f"the Verifier's verdict is from before {', '.join(late['asks'] or late['touches'])} was added; verify again")
     for r in p.doc.asks():
         if r["ID"] in p.state["asks"] and r["Status"].lower().startswith(("open", "in progress")):
             stop.append(f"{r['ID']} is still '{r['Status']}' in the ledger")
@@ -661,6 +786,8 @@ def cmd_submit(a):
     p.state["status"], p.state["gate"] = "in review", gid
     p.save_state()
     print(f"Round {p.state['round']} is in review (gate {gid}). Show the creative director, then wait.")
+    if rep.density:
+        print("Ask them if the first screen is crowded. Only a person can say:\n  " + "\n  ".join(rep.density))
 
 
 def cmd_lock(a):
@@ -690,7 +817,7 @@ def cmd_approve(a):
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
-    for name in ("init", "status", "open", "choose", "gate", "submit", "lock", "approve"):
+    for name in ("init", "status", "open", "add", "choose", "gate", "submit", "lock", "approve"):
         s = sub.add_parser(name)
         s.add_argument("dir")
         if name == "init":
@@ -700,6 +827,10 @@ def main(argv=None):
             s.add_argument("--route", required=True, choices=list(ROUTES))
             s.add_argument("--asks", default="")
             s.add_argument("--touches", default="")
+        if name == "add":
+            s.add_argument("--asks", default="")
+            s.add_argument("--touches", default="")
+            s.add_argument("--why", default="")
         if name == "choose":
             s.add_argument("--direction", required=True)
             s.add_argument("--note", default="")

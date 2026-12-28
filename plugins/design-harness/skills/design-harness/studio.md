@@ -11,10 +11,12 @@ Taste and voice for every project. To run the harness for a different studio, ch
 - **Change only what was asked.** A better idea is a suggestion, not a change.
 - **Never invent** facts, dates, quotes, names, numbers or experiences. Use a [bracketed] placeholder and say what's needed.
 - **Respect people where they start.** Warm, never condescending.
+- **Simple first.** A small drawing shows one idea at a glance. Add only when someone asks for more.
 - **Show early.** Share a draft as soon as it's useful, and expect a loosening round after it.
 
 ## How we write
 - Plain, specific, active. Values over adjectives: "16px padding", not "comfortable padding".
+- Every line sounds like a person talking to a visitor. Describe what they'll see, not the file it comes in.
 - No commentary about the process in client-facing work, and no hedging.
 - Typographic quotes. No word alone on the last line of a headline.
 

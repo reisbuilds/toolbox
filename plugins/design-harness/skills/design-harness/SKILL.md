@@ -88,7 +88,8 @@ Write <file> there and reply only with the summary your role file asks for.
 10. **Update the doc:** ledger status and "Answered where", Decisions, Deliverables map, a line in the Round log.
 11. **`H submit DIR`.** It refuses until the gate passes, every role file exists, a direction was chosen where one was due, the Verifier passed *this exact version*, and every ask is settled. If it refuses, fix the cause. Never edit `rounds/state.json` or a verdict to get through.
 12. Publish or update the artifacts, report (section 5), and **stop**. The creative director reviews before the next round.
-13. When they approve: `H approve DIR --by NAME`. For a kickoff, `H lock DIR --by NAME` first. **`choose`, `lock` and `approve` each record a person's decision. Run them only after that person has made it in this conversation.**
+13. **A new ask while the round is open?** Log it in the ledger, then `H add DIR --asks A-05`, with `--touches` only if it needs a deliverable the round couldn't change before. Add it to `brief.md` and tell the *same* Maker with SendMessage. The round can't go to review until the ask is in the brief, settled in the ledger and checked by a Verifier who saw it. A fix that has to show on a screen you didn't list? `H add DIR --touches menu --why "…"`, after checking that nothing else on it changed. The reason goes in Decisions, the gate report and your report to them. If it's big, or pulls against the direction they chose, suggest the next round instead and let them decide.
+14. When they approve: `H approve DIR --by NAME`. For a kickoff, `H lock DIR --by NAME` first. **`choose`, `lock` and `approve` each record a person's decision. Run them only after that person has made it in this conversation.**
 
 No Agent tool here? Play the roles yourself in order, write the same files, and tell the creative director the Verifier wasn't independent.
 
@@ -97,6 +98,8 @@ No Agent tool here? Play the roles yourself in order, write the same files, and 
 The gate measures. The Verifier judges. Neither replaces the other.
 
 **It checks:** contrast (approved pairs, and every piece of text as rendered), clipped, covered, overlapping or off-canvas text, sentences broken by layout, screens that don't match in size, minimum type size, small tap targets, missing images and script errors, fonts and colors outside the system, changes to anything the round doesn't touch, quotes, links and figures that aren't in `sources/`, banned and leftover words, unfilled placeholders at rollout, and the project doc itself.
+
+**It counts, and a person judges:** how much is on the first screen (lines, words, controls) beside the last version, and every new line of copy, listed in `gate.md` to be read out loud.
 
 **Register each deliverable** in `harness.json`:
 
@@ -107,6 +110,8 @@ The gate measures. The Verifier judges. Neither replaces the other.
 
 - `source`: HTML, SVG, image, text file or `http://localhost…`, relative to the project folder. Export artifacts and Canva designs to files first.
 - `viewports` defaults to desktop and phone. `fixed: true` means nothing may fall outside the canvas (slides, posts, posters).
+- `pan`: a CSS selector for anything people drag or zoom (a map, a board), such as `"#map, #labels"`. Only what's in view is measured, so register the views that matter. What sits under a panel is listed for the eye, not failed.
+- An open modal dialog is measured on its own. Register the page behind it as a separate deliverable.
 - `states` + `advance` step through slides or steps with a key. `frame` is the element that must stay the same size in each.
 - `min_text_px` defaults to 12. Set it for how the piece is seen: about 24 on a 1920px slide, 28 on a 1080px post.
 - `text`: a file with the wording, for images.
@@ -114,6 +119,8 @@ The gate measures. The Verifier judges. Neither replaces the other.
 `tokens.json`: `{"color": {"ink": "#…"}, "font": ["…"], "pairs": [["ink", "ground", "small"], ["white", "accent", "large"]]}`
 
 **Results.** PASS; FAIL; or INCOMPLETE, meaning something couldn't be measured (no browser, a font that didn't load). Never report INCOMPLETE as a pass.
+
+**Starting from something that's already live?** A kickoff lists the faults it came with and lets you close the round. They aren't waived: the first round that builds has to clear them.
 
 **Waivers** are for real exceptions, and the creative director grants them: `{"check": "contrast", "match": "part of the row's text", "reason": "…", "by": "NAME"}` in `waivers`. Log each one under Decisions.
 
@@ -124,9 +131,10 @@ The gate measures. The Verifier judges. Neither replaces the other.
 They're often on a phone. In this order, and short:
 1. **What changed,** by ask ID
 2. **Gate and Verifier:** pass, or what's still open. Name anything unchecked or waived.
-3. **Conflicts or scope flags** that need their call
-4. **The Amplifier's one optional move**
-5. **One next step**
+3. **"Is this crowded?"** Ask it plainly, with the phone screen and the counts `submit` prints. If the counts went up, say so. Don't answer it for them.
+4. **Conflicts or scope flags** that need their call
+5. **The Amplifier's one optional move**
+6. **One next step**
 
 Show the work itself, not a description of it. Batch questions into one AskUserQuestion when they have clear options.
 
