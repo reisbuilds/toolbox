@@ -472,7 +472,7 @@ class Gate(Base):
         self.assertIn("covered", self.gate(page)[1])
 
     def test_a_button_with_a_bigger_tap_area_does_not_cover_its_own_label(self):
-        page = GOOD.replace("</head>", "<style>.big{position:relative;background:#fff;color:#111}.big::after{content:'';position:absolute;inset:-6px}</style></head>")
+        page = GOOD.replace("<style>", "<style>.big{position:relative;background:#fff;color:#111}.big::after{content:'';position:absolute;inset:-6px}", 1)
         self.assertIn(".big", page)
         self.assertEqual(self.gate(page.replace("<button>", "<div style='padding:12px'><button class='big'><span>Barbell press</span></button></div><button>"))[1], "")
 
