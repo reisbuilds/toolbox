@@ -73,6 +73,8 @@ Contrast as rendered, clipped, covered, overlapping and off-canvas text, sentenc
 
 It can't tell you if the work is any good. That's what the Verifier and you are for.
 
+It also counts what only a person can judge. How much is on the first screen, beside the last version, so the creative director can say if it's crowded. And every new line of copy, so someone reads it out loud.
+
 ### Each project keeps
 
 ```
