@@ -275,6 +275,20 @@ class Gate(Base):
         code, out = run("submit", self.d)
         self.assertEqual(code, 0, out)
 
+    def test_widening_a_round_needs_a_reason_and_leaves_a_trace(self):
+        self.page(); self.page(id="menu"); self.start()
+        self.page(GOOD.replace("Bring a friend", "Bring everybody along today"), id="menu")
+        self.assertIn("doesn't touch it", run("gate", self.d)[1])
+        r = self.d / "rounds/01"
+        (r / "verifier.md").write_text("VERDICT: PASS\nGATE: x\nA-01")
+        self.assertIn("needs a reason", run("add", self.d, "--touches", "menu")[1])
+        self.assertEqual(run("add", self.d, "--touches", "menu", "--why", "The new title shows here too.")[0], 0)
+        self.assertIn("may already change", run("add", self.d, "--touches", "menu", "--why", "Again")[1])
+        self.assertNotIn("doesn't touch it", run("gate", self.d)[1])
+        self.assertTrue(any("The new title shows here too." in x for x in self.rows("look")))
+        self.assertIn("widened to change menu", H.Doc(self.d).section("Decisions"))
+        self.assertIn("from before menu was added", run("submit", self.d)[1])
+
     def test_untouched_deliverable_may_not_change(self):
         self.page(); self.page(id="flyer"); self.start(touches="page")
         self.page(GOOD.replace("Bring a friend", "Surprise redesign"), id="flyer")

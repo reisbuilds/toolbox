@@ -5,6 +5,7 @@
   harness.py status  DIR
   harness.py open    DIR --route light --asks A-01,A-02 [--touches deck,flyer]
   harness.py add     DIR --asks A-05 [--touches card]     an ask that arrives while the round is open
+  harness.py add     DIR --touches menu --why "…"         a screen this round has to change after all
   harness.py choose  DIR --direction B --by NAME [--note "their words"]   the creative director's pick
   harness.py gate    DIR              run every check; write gate.md in the round folder
   harness.py submit  DIR              gate + required files + verdict; then "in review"
@@ -393,6 +394,9 @@ def check_scope(p, rep):
     """Nothing changed that wasn't asked."""
     before, after = p.round_dir / "before", p.round_dir / "after"
     touches = set(p.state.get("touches", []))
+    for w in p.state.get("added", []):
+        if w["touches"] and not w["asks"]:
+            rep.add("look", "scope", ", ".join(w["touches"]), f"added to this round after it opened: {w['why']}")
     pairs = [(b, after / b.name) for b in sorted(before.glob("*.png"))] if before.exists() else []
     if len(pairs) < p.state.get("before", 0):
         rep.add("unchecked", "scope", "before/", f"{p.state['before'] - len(pairs)} of this round's before renders are missing, so changes can't be compared")
@@ -601,8 +605,10 @@ def cmd_add(a):
         raise Stop("Fix project.md first:\n  " + "\n  ".join(bad))
     asks = list(dict.fromkeys(x.strip() for x in a.asks.split(",") if x.strip()))
     touches = [x.strip() for x in a.touches.split(",") if x.strip()]
-    if not asks:
+    if not asks and not touches:
         raise Stop("Name the new asks (--asks A-05,...).")
+    if not asks and not a.why.strip():
+        raise Stop("Widening a round without a new ask needs a reason (--why). It's logged, shown in the gate report and checked by the Verifier.")
     rows = {r["ID"]: r for r in p.doc.asks()}
     for i in asks:
         if i not in rows:
@@ -616,18 +622,23 @@ def cmd_add(a):
     p.doc.write_asks(list(rows.values()))
     new = [t for t in touches if t not in p.state["touches"]]
     verdict = p.round_dir / "verifier.md"
-    p.state.setdefault("added", []).append({"asks": asks, "touches": new, "on": today(),
+    if not asks and not new:
+        raise Stop(f"Round {p.state['round']} may already change {', '.join(touches)}.")
+    if not asks:
+        line = f"- {today()}: round {p.state['round']} widened to change {', '.join(new)}. {a.why.strip()}"
+        p.doc.replace("Decisions", (p.doc.section("Decisions") or "").rstrip("\n") + "\n" + line)
+    p.state.setdefault("added", []).append({"asks": asks, "touches": new, "on": today(), "why": a.why.strip(),
                                             "verdict": file_hash(verdict) if verdict.exists() else None})
     p.state["asks"] += asks
     p.state["touches"] += new
     was = p.state["status"]
     p.state["status"] = "in progress"
     p.save_state()
-    print(f"Round {p.state['round']} now also answers {', '.join(asks)}" + (f" and may change {', '.join(new)}" if new else "") + ".")
+    print(f"Round {p.state['round']} now " + " and ".join(([f"also answers {', '.join(asks)}"] if asks else []) + ([f"may change {', '.join(new)}"] if new else [])) + ".")
     if was == "in review":
         print("It was in review, so it's back in progress.")
     todo = [w for f, w in (("brief.md", "add it to brief.md"), ("maker.md", "tell the Maker"), ("verifier.md", "verify after it's built")) if f in ROUTES[p.state["route"]]]
-    if todo:
+    if todo and asks:
         print("Next: " + ", ".join(todo) + ".")
 
 
@@ -713,7 +724,7 @@ def cmd_submit(a):
             if brief.exists() and i not in brief.read_text():
                 stop.append(f"{i} was added after the round opened, and brief.md doesn't mention it")
         if late["verdict"] and v.exists() and file_hash(v) == late["verdict"]:
-            stop.append(f"the Verifier's verdict is from before {', '.join(late['asks'])} was added; verify again")
+            stop.append(f"the Verifier's verdict is from before {', '.join(late['asks'] or late['touches'])} was added; verify again")
     for r in p.doc.asks():
         if r["ID"] in p.state["asks"] and r["Status"].lower().startswith(("open", "in progress")):
             stop.append(f"{r['ID']} is still '{r['Status']}' in the ledger")
@@ -768,8 +779,9 @@ def main(argv=None):
             s.add_argument("--asks", default="")
             s.add_argument("--touches", default="")
         if name == "add":
-            s.add_argument("--asks", required=True)
+            s.add_argument("--asks", default="")
             s.add_argument("--touches", default="")
+            s.add_argument("--why", default="")
         if name == "choose":
             s.add_argument("--direction", required=True)
             s.add_argument("--note", default="")
