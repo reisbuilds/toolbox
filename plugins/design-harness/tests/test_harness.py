@@ -112,6 +112,27 @@ class Process(Base):
         self.assertEqual(code, 0, out)
         self.assertIn("Round 8 open", out)
 
+    def test_an_ask_can_join_an_open_round(self):
+        self.lock(); self.ask("A-01")
+        run("open", self.d, "--route", "quick", "--asks", "A-01", "--touches", "page")
+        self.assertIn("not in the ledger", run("add", self.d, "--asks", "A-02")[1])
+        self.assertIn("already in round 1", run("add", self.d, "--asks", "A-01")[1])
+        self.ask("A-02")
+        code, out = run("add", self.d, "--asks", "A-02", "--touches", "page,card")
+        self.assertEqual(code, 0, out)
+        s = json.loads((self.d / "rounds/state.json").read_text())
+        self.assertEqual((s["asks"], s["touches"]), (["A-01", "A-02"], ["page", "card"]))
+        self.assertEqual({r["ID"]: r["Status"] for r in H.Doc(self.d).asks()}, {"A-01": "in progress", "A-02": "in progress"})
+        self.assertIn("added since it opened: A-02", run("status", self.d)[1])
+        self.assertIn("A-02 is still 'in progress'", run("submit", self.d)[1])
+
+    def test_an_answered_ask_or_a_closed_round_takes_no_additions(self):
+        self.lock(); self.ask("A-01")
+        self.assertIn("is closed", run("add", self.d, "--asks", "A-01")[1])
+        run("open", self.d, "--route", "quick", "--asks", "A-01", "--touches", "page")
+        self.ask("A-02", "done", "page")
+        self.assertIn("Log the new request as a new ask", run("add", self.d, "--asks", "A-02")[1])
+
     def test_contrast_rounds_down(self):
         self.assertEqual(H.contrast("#000", "#FFFFFF"), 21.0)
         self.assertLess(H.contrast("#777777", "#FFFFFF"), 4.5)
@@ -227,6 +248,32 @@ class Gate(Base):
         self.assertIn("round 1", H.Doc(self.d).asks()[0]["Verified"])
         self.assertEqual(run("approve", self.d, "--by", "Sam")[0], 0)
         self.assertIn("· closed", (self.d / "project.md").read_text())
+
+    def test_a_late_ask_needs_the_brief_and_a_new_verdict(self):
+        self.page(); self.start()
+        r = self.d / "rounds/01"
+        run("gate", self.d)
+        gid = json.loads((r / "gate.json").read_text())["id"]
+        verdict = f"VERDICT: PASS\nGATE: {gid}\nA-01 answered. A-02 is not in this round.\n"
+        for f, t in (("brief.md", "A-01"), ("maker.md", "Notes"), ("verifier.md", verdict)):
+            (r / f).write_text(t)
+        settle = lambda: (self.d / "project.md").write_text(re.sub(r"\| (?:open|in progress) \| *\|", "| done | page |", (self.d / "project.md").read_text()))
+        settle()
+        code, out = run("submit", self.d)
+        self.assertEqual(code, 0, out)
+        self.ask("A-02")
+        self.assertIn("back in progress", run("add", self.d, "--asks", "A-02")[1])
+        self.assertEqual(run("approve", self.d, "--by", "Sam")[0], 1)
+        settle()
+        out = run("submit", self.d)[1]
+        self.assertIn("brief.md doesn't mention it", out)
+        self.assertIn("from before A-02 was added", out)
+        (r / "brief.md").write_text("A-01, A-02")
+        run("gate", self.d)
+        gid = json.loads((r / "gate.json").read_text())["id"]
+        (r / "verifier.md").write_text(f"VERDICT: PASS\nGATE: {gid}\nA-01 and A-02 answered.\n")
+        code, out = run("submit", self.d)
+        self.assertEqual(code, 0, out)
 
     def test_untouched_deliverable_may_not_change(self):
         self.page(); self.page(id="flyer"); self.start(touches="page")

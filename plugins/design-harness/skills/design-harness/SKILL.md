@@ -88,7 +88,8 @@ Write <file> there and reply only with the summary your role file asks for.
 10. **Update the doc:** ledger status and "Answered where", Decisions, Deliverables map, a line in the Round log.
 11. **`H submit DIR`.** It refuses until the gate passes, every role file exists, a direction was chosen where one was due, the Verifier passed *this exact version*, and every ask is settled. If it refuses, fix the cause. Never edit `rounds/state.json` or a verdict to get through.
 12. Publish or update the artifacts, report (section 5), and **stop**. The creative director reviews before the next round.
-13. When they approve: `H approve DIR --by NAME`. For a kickoff, `H lock DIR --by NAME` first. **`choose`, `lock` and `approve` each record a person's decision. Run them only after that person has made it in this conversation.**
+13. **A new ask while the round is open?** Log it in the ledger, then `H add DIR --asks A-05`, with `--touches` only if it needs a deliverable the round couldn't change before. Add it to `brief.md` and tell the *same* Maker with SendMessage. The round can't go to review until the ask is in the brief, settled in the ledger and checked by a Verifier who saw it. If it's big, or pulls against the direction they chose, suggest the next round instead and let them decide.
+14. When they approve: `H approve DIR --by NAME`. For a kickoff, `H lock DIR --by NAME` first. **`choose`, `lock` and `approve` each record a person's decision. Run them only after that person has made it in this conversation.**
 
 No Agent tool here? Play the roles yourself in order, write the same files, and tell the creative director the Verifier wasn't independent.
 

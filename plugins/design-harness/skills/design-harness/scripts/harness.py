@@ -4,6 +4,7 @@
   harness.py init    DIR --name "Client" [--packs product-ui,story-deck]
   harness.py status  DIR
   harness.py open    DIR --route light --asks A-01,A-02 [--touches deck,flyer]
+  harness.py add     DIR --asks A-05 [--touches card]     an ask that arrives while the round is open
   harness.py choose  DIR --direction B --by NAME [--note "their words"]   the creative director's pick
   harness.py gate    DIR              run every check; write gate.md in the round folder
   harness.py submit  DIR              gate + required files + verdict; then "in review"
@@ -538,7 +539,8 @@ def cmd_status(a):
     p = Project(a.dir)
     s = p.state
     print(f"{p.cfg['name']} · packs: {', '.join(p.cfg.get('packs', [])) or 'none'} · Intent {'locked' if p.doc.locked else 'draft'}")
-    print(f"Round {s['round']} · {s.get('route', '-')} · {s['status']}")
+    late = [i for x in s.get("added", []) for i in x["asks"]]
+    print(f"Round {s['round']} · {s.get('route', '-')} · {s['status']}" + (f" · added since it opened: {', '.join(late)}" if late else ""))
     for r in p.doc.asks():
         if not r["Status"].lower().startswith(("done", "declined")):
             print(f"  {r['ID']} [{r['Status']}] {r['From']}: {r['Their words']}")
@@ -587,6 +589,46 @@ def cmd_open(a):
     print("Needs: " + (", ".join(ROUTES[a.route]) or "no role files") + ", and a passing gate.")
     if err:
         print(f"Warning: no before renders ({err}), so scope can't be compared.")
+
+
+def cmd_add(a):
+    """People think of things while the work is under way. Make it count: the round isn't done until it's answered."""
+    p = Project(a.dir)
+    if p.state["status"] == "closed":
+        raise Stop(f"Round {p.state['round']} is closed. Open a new round for this.")
+    bad = p.doc.lint()
+    if bad:
+        raise Stop("Fix project.md first:\n  " + "\n  ".join(bad))
+    asks = list(dict.fromkeys(x.strip() for x in a.asks.split(",") if x.strip()))
+    touches = [x.strip() for x in a.touches.split(",") if x.strip()]
+    if not asks:
+        raise Stop("Name the new asks (--asks A-05,...).")
+    rows = {r["ID"]: r for r in p.doc.asks()}
+    for i in asks:
+        if i not in rows:
+            raise Stop(f"{i} is not in the ledger. Log it in the speaker's words first.")
+        if i in p.state["asks"]:
+            raise Stop(f"{i} is already in round {p.state['round']}.")
+        if rows[i]["Status"].lower().startswith(("done", "declined")):
+            raise Stop(f"{i} is already '{rows[i]['Status']}'. Log the new request as a new ask.")
+    for i in asks:
+        rows[i]["Status"] = "in progress"
+    p.doc.write_asks(list(rows.values()))
+    new = [t for t in touches if t not in p.state["touches"]]
+    verdict = p.round_dir / "verifier.md"
+    p.state.setdefault("added", []).append({"asks": asks, "touches": new, "on": today(),
+                                            "verdict": file_hash(verdict) if verdict.exists() else None})
+    p.state["asks"] += asks
+    p.state["touches"] += new
+    was = p.state["status"]
+    p.state["status"] = "in progress"
+    p.save_state()
+    print(f"Round {p.state['round']} now also answers {', '.join(asks)}" + (f" and may change {', '.join(new)}" if new else "") + ".")
+    if was == "in review":
+        print("It was in review, so it's back in progress.")
+    todo = [w for f, w in (("brief.md", "add it to brief.md"), ("maker.md", "tell the Maker"), ("verifier.md", "verify after it's built")) if f in ROUTES[p.state["route"]]]
+    if todo:
+        print("Next: " + ", ".join(todo) + ".")
 
 
 def show(rep, gid):
@@ -665,6 +707,13 @@ def cmd_submit(a):
         for i in p.state["asks"]:
             if i not in t:
                 stop.append(f"verifier.md doesn't mention {i}")
+    brief = p.round_dir / "brief.md"
+    for late in p.state.get("added", []):
+        for i in late["asks"]:
+            if brief.exists() and i not in brief.read_text():
+                stop.append(f"{i} was added after the round opened, and brief.md doesn't mention it")
+        if late["verdict"] and v.exists() and file_hash(v) == late["verdict"]:
+            stop.append(f"the Verifier's verdict is from before {', '.join(late['asks'])} was added; verify again")
     for r in p.doc.asks():
         if r["ID"] in p.state["asks"] and r["Status"].lower().startswith(("open", "in progress")):
             stop.append(f"{r['ID']} is still '{r['Status']}' in the ledger")
@@ -708,7 +757,7 @@ def cmd_approve(a):
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
-    for name in ("init", "status", "open", "choose", "gate", "submit", "lock", "approve"):
+    for name in ("init", "status", "open", "add", "choose", "gate", "submit", "lock", "approve"):
         s = sub.add_parser(name)
         s.add_argument("dir")
         if name == "init":
@@ -717,6 +766,9 @@ def main(argv=None):
         if name == "open":
             s.add_argument("--route", required=True, choices=list(ROUTES))
             s.add_argument("--asks", default="")
+            s.add_argument("--touches", default="")
+        if name == "add":
+            s.add_argument("--asks", required=True)
             s.add_argument("--touches", default="")
         if name == "choose":
             s.add_argument("--direction", required=True)
