@@ -63,6 +63,9 @@ function measure({ frame, fixed, pan }) {
       size: Math.round(parseFloat(cs.fontSize) * 10) / 10, weight: +cs.fontWeight || 400, box: [r.left, r.top, r.right, r.bottom].map(Math.round),
       lines: [...range.getClientRects()].filter(q => q.width > 1).map(q => [q.left, q.top, q.right, q.bottom]),
       disabled: !!el.closest('[disabled],[aria-disabled="true"]') };
+    // A label shortened with "…" is only as wide as the box that shortens it. The hidden rest isn't on top of anything.
+    const short = upFrom(el, /hidden|clip/).find(e => getComputedStyle(e).textOverflow === 'ellipsis');
+    if (short) t.lines = t.lines.map(q => cut(q, boxOf(short)));
     // A surface people drag (a map, a canvas, a board) is bigger than its window on purpose. Only what is in view counts.
     const drags = !!pan && !!el.closest(pan);
     if (drags) {

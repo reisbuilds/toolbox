@@ -438,6 +438,14 @@ class Gate(Base):
     def test_overlapping_text(self):
         self.assertIn("text-overlap", self.gate(GOOD.replace("<p>Visit", "<p style='position:absolute;top:30px;left:30px;font-size:30px'>Visit"))[1])
 
+    SHORT = "<div style='display:flex;gap:8px'><span style='width:70px;overflow:hidden;white-space:nowrap;text-overflow:{}'>Treadmill (Distance)</span><span>0/1</span></div><button>"
+
+    def test_a_shortened_label_is_not_an_overlap(self):
+        self.assertEqual(self.gate(GOOD.replace("<button>", self.SHORT.format("ellipsis")))[1], "")
+
+    def test_a_label_cut_off_without_dots_still_fails(self):
+        self.assertIn("clipped", self.gate(GOOD.replace("<button>", self.SHORT.format("clip")))[1])
+
     def test_sentence_broken_by_flex(self):
         self.assertIn("broken-sentence", self.gate(GOOD.replace("<p>Visit", "<p style='display:flex'>Go <b>now</b> and visit"))[1])
 
