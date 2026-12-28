@@ -111,10 +111,10 @@ function measure({ frame, fixed, pan }) {
     }
     const now = range.getClientRects()[0], y2 = now ? now.top + line.height / 2 : y;
     const stack = document.elementsFromPoint(now ? now.left + now.width / 2 : x, y2), at = stack.indexOf(el);
-    // Covered by something opaque? Sample along the first line. Open dialogs cover the page on purpose.
+    // Covered by something opaque? Sample along the first line. Its own button or card is behind it, even with a bigger tap area on top. Open dialogs cover the page on purpose.
     const l2 = range.getClientRects()[0] || line, cover = [.05, .3, .5, .7, .95].map(k => {
       const st = document.elementsFromPoint(l2.left + l2.width * k, l2.top + l2.height / 2), i = st.indexOf(el);
-      return (i < 0 ? [] : st.slice(0, i)).find(e => !el.contains(e) && !e.closest('dialog[open],[role=dialog],[aria-modal=true]') && opacity(e) > .5
+      return (i < 0 ? [] : st.slice(0, i)).find(e => !el.contains(e) && !e.contains(el) && !e.closest('dialog[open],[role=dialog],[aria-modal=true]') && opacity(e) > .5
         && (e.tagName === 'IMG' || (parse(getComputedStyle(e).backgroundColor) || { a: 0 }).a > .5));
     }).find(Boolean);
     if (cover && drags) { surface.under++; t.under = true; } // It slides out from under a panel; whether it matters is for the eye.

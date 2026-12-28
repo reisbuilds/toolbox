@@ -471,6 +471,11 @@ class Gate(Base):
         page = GOOD.replace("<button>", self.SHEET.format("background:#fff").replace("overflow:auto", "overflow:hidden").replace("<div style='height:300px'></div>", ""))
         self.assertIn("covered", self.gate(page)[1])
 
+    def test_a_button_with_a_bigger_tap_area_does_not_cover_its_own_label(self):
+        page = GOOD.replace("</head>", "<style>.big{position:relative;background:#fff;color:#111}.big::after{content:'';position:absolute;inset:-6px}</style></head>")
+        self.assertIn(".big", page)
+        self.assertEqual(self.gate(page.replace("<button>", "<div style='padding:12px'><button class='big'><span>Barbell press</span></button></div><button>"))[1], "")
+
     def test_contrast_reads_newer_color_functions(self):
         self.assertIn("contrast:", self.gate(GOOD.replace("<p>Visit", "<p style='color:oklch(0.8 0 0);background:oklab(1 0 0)'>Visit"))[1])
 
