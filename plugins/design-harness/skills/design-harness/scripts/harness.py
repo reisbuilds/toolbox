@@ -628,6 +628,14 @@ def cmd_gate(a):
     return {"PASS": 0, "FAIL": 1, "INCOMPLETE": 2}[rep.result]
 
 
+def already_there(p, rep):
+    """A kickoff builds nothing, so faults on screens that existed when it opened came with the work.
+    If a screen changed since then, the scope check fails, and that is never counted here."""
+    was = {f.stem for f in (p.round_dir / "before").glob("*.png")}
+    return [r for r in rep.rows if r["level"] == "fail" and r["check"] in ("contrast", "layout", "type size", "tap target", "render")
+            and re.sub(r" and \d+ more$", "", r["where"]) in was]
+
+
 def cmd_submit(a):
     p = Project(a.dir)
     rep, gid = run_gate(p)
@@ -635,7 +643,10 @@ def cmd_submit(a):
     wait = p.awaiting_choice()
     if wait:
         stop.append(wait)
-    if rep.result != "PASS" and route != "audit":  # an audit reports problems; it doesn't have to be free of them
+    old = already_there(p, rep) if route == "kickoff" else []
+    if old and rep.count("fail") == len(old) and not rep.count("unchecked"):
+        print(f"{len(old)} fault(s) were in the work before this project started. They're in gate.md, and the first round that builds has to clear them.")
+    elif rep.result != "PASS" and route != "audit":  # an audit reports problems; it doesn't have to be free of them
         stop.append(f"the gate is {rep.result} ({rep.count('fail')} to fix, {rep.count('unchecked')} unchecked); see gate.md")
     for f in ROUTES[route]:
         if f != "directions.md" and not (p.round_dir / f).exists():

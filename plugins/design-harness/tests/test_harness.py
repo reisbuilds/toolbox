@@ -244,6 +244,29 @@ class Gate(Base):
         run("gate", self.d)
         self.assertTrue(any("locked Intent changed" in r for r in self.rows()))
 
+    def test_a_kickoff_lists_faults_the_work_came_with(self):
+        pale = GOOD.replace("<p>Visit", "<p style='color:#999'>Visit")
+        self.page(pale); self.fill_intent(); self.ask("A-01")
+        self.assertEqual(run("open", self.d, "--route", "kickoff", "--asks", "A-01", "--touches", "")[0], 0)
+        r = self.d / "rounds/01"
+        for f in ("brief.md", "amplifier.md"):
+            (r / f).write_text("Notes")
+        (r / "directions.md").write_text("## A: One\nx\n## B: Two\nx\n")
+        run("choose", self.d, "--direction", "A", "--by", "Sam")
+        doc = self.d / "project.md"
+        doc.write_text(doc.read_text().replace('"make it warmer" | in progress |  |', '"make it warmer" | done | brief |').replace('"make it warmer" | in progress | |', '"make it warmer" | done | brief |'))
+        self.page(pale.replace("Bring a friend", "Bring everybody along with you today"))
+        self.assertIn("doesn't touch it", run("gate", self.d)[1])
+        self.assertIn("the gate is FAIL", run("submit", self.d)[1])  # changed work gets no pass
+        self.page(pale)
+        code, out = run("submit", self.d)
+        self.assertEqual(code, 0, out)
+        self.assertIn("were in the work before", out)
+        self.assertEqual(run("lock", self.d, "--by", "Sam")[0], 0)
+        self.assertEqual(run("approve", self.d, "--by", "Sam")[0], 0)
+        run("open", self.d, "--route", "light", "--asks", "A-01", "--touches", "page")
+        self.assertIn("the gate is FAIL", run("submit", self.d)[1])  # the first build has to clear them
+
     def test_low_contrast(self):
         self.assertIn("contrast:", self.gate(GOOD.replace("<p>Visit", "<p style='color:#999'>Visit"))[1])
 

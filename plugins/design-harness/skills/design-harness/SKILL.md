@@ -117,6 +117,8 @@ The gate measures. The Verifier judges. Neither replaces the other.
 
 **Results.** PASS; FAIL; or INCOMPLETE, meaning something couldn't be measured (no browser, a font that didn't load). Never report INCOMPLETE as a pass.
 
+**Starting from something that's already live?** A kickoff lists the faults it came with and lets you close the round. They aren't waived: the first round that builds has to clear them.
+
 **Waivers** are for real exceptions, and the creative director grants them: `{"check": "contrast", "match": "part of the row's text", "reason": "…", "by": "NAME"}` in `waivers`. Log each one under Decisions.
 
 **`sources/` holds only what you were given or fetched,** each file starting with where it came from and when. Never write a source to make the gate pass.

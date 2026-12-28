@@ -1,6 +1,6 @@
 {
   "name": "design-harness",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "description": "One studio process for every design project: a Thought Partner, Maker, Verifier and Amplifier, a locked intent and asks ledger, swappable craft packs, and measured gates that block review until the work passes.",
   "author": { "name": "Evan Reisberg" },
   "repository": "https://github.com/reisbuilds/toolbox"
