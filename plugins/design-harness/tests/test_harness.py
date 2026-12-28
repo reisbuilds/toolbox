@@ -456,6 +456,21 @@ class Gate(Base):
     def test_text_showing_through_pinned_tabs_still_fails(self):
         self.assertIn("text-overlap", self.gate(GOOD.replace("<button>", self.PINNED.format("background:rgba(255,255,255,.5)")))[1])
 
+    # A sheet lying over the end of a list that can still be scrolled out from under it.
+    SHEET = ("<div style='position:relative;height:260px'><div style='height:260px;overflow:auto'><p style='margin:0'>First line</p><div style='height:156px'></div>"
+             "<p style='margin:0'>Dumbbell curl here</p><div style='height:300px'></div></div>"
+             "<div style='position:absolute;left:0;right:0;bottom:0;height:80px;{}'><span>Log your set</span></div></div><button>")
+
+    def test_text_under_a_solid_sheet_is_not_an_overlap(self):
+        self.assertEqual(self.gate(GOOD.replace("<button>", self.SHEET.format("background:#fff")))[1], "")
+
+    def test_text_showing_through_a_sheet_still_fails(self):
+        self.assertIn("text-overlap", self.gate(GOOD.replace("<button>", self.SHEET.format("")))[1])
+
+    def test_text_stuck_under_a_sheet_still_fails(self):
+        page = GOOD.replace("<button>", self.SHEET.format("background:#fff").replace("overflow:auto", "overflow:hidden").replace("<div style='height:300px'></div>", ""))
+        self.assertIn("covered", self.gate(page)[1])
+
     def test_contrast_reads_newer_color_functions(self):
         self.assertIn("contrast:", self.gate(GOOD.replace("<p>Visit", "<p style='color:oklch(0.8 0 0);background:oklab(1 0 0)'>Visit"))[1])
 

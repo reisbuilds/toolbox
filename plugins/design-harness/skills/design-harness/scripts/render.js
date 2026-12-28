@@ -84,8 +84,8 @@ function measure({ frame, fixed, pan }) {
       if (!inside(view, (q[0] + q[2]) / 2, (q[1] + q[3]) / 2)) { surface.away++; continue; }
     }
     const scrollers = upFrom(el, /auto|scroll/);
-    // Tabs or a header that stay put while the page slides beneath them, on a solid ground.
-    for (let e = el; e && !t.pinned; e = e.parentElement) if (/sticky|fixed/.test(getComputedStyle(e).position)) t.pinned = e;
+    // Tabs, a header or a sheet lying over the page, on a solid ground.
+    t.over = []; for (let e = el; e; e = e.parentElement) if (/sticky|fixed|absolute/.test(getComputedStyle(e).position)) t.over.push(e);
     t.scroller = scrollers[0]; t.shown = t.lines.map(q => scrollers.map(boxOf).reduce(cut, q));
     fonts[cs.fontFamily.split(',')[0].replace(/["']/g, '').trim()] = 1;
     // Clipped or off the canvas?
@@ -145,15 +145,15 @@ function measure({ frame, fixed, pan }) {
   // Text sitting on other text, compared line by line so a wrapped sentence doesn't collide with its own inline pieces.
   // Text scrolled out of its panel isn't on anything: across panels, only the parts in view are compared.
   const hits = (a, b) => area(cut(a, b)) > .35 * Math.min(area(a), area(b));
-  // Text that slid under a solid pinned bar is hidden, not tangled. Text that can never slide out is caught as 'covered' above.
+  // Text under a solid bar or sheet is hidden, not tangled. Text that can never come out from under it is caught as 'covered' above.
   const solid = e => (parse(getComputedStyle(e).backgroundColor) || { a: 0 }).a >= .9;
-  const slid = (a, b) => a.pinned !== b.pinned && [a, b].some((t, i) => t.pinned && solid(t.pinned) && !t.pinned.contains([b, a][i].node));
+  const hides = (a, b) => a.over.some(e => !e.contains(b.node) && solid(e));
   const part = (t, o) => t.scroller === o.scroller ? t.lines : t.shown;
   for (let i = 0; i < texts.length; i++) for (let j = i + 1; j < texts.length; j++)
-    if (!texts[i].under && !texts[j].under && !slid(texts[i], texts[j]) && hits2(texts[i].box, texts[j].box) && part(texts[i], texts[j]).some(a => part(texts[j], texts[i]).some(b => hits(a, b))))
+    if (!texts[i].under && !texts[j].under && !hides(texts[i], texts[j]) && !hides(texts[j], texts[i]) && hits2(texts[i].box, texts[j].box) && part(texts[i], texts[j]).some(a => part(texts[j], texts[i]).some(b => hits(a, b))))
       issues.push({ kind: 'text-overlap', el: texts[i].el, text: texts[i].text, by: texts[j].text });
   function hits2(a, b) { return a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3]; }
-  for (const t of texts) { delete t.lines; delete t.shown; delete t.scroller; }
+  for (const t of texts) { delete t.lines; delete t.shown; delete t.scroller; delete t.node; delete t.over; }
 
   for (const el of document.querySelectorAll('body *')) {
     if (behind(el)) continue;
