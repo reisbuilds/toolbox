@@ -328,6 +328,46 @@ class Gate(Base):
         run("open", self.d, "--route", "light", "--asks", "A-01", "--touches", "page")
         self.assertIn("the gate is FAIL", run("submit", self.d)[1])  # the first build has to clear them
 
+    def test_the_first_screen_is_counted_beside_the_last_version(self):
+        self.page(GOOD)
+        self.start()
+        self.page(GOOD.replace("</main>", "<p>One more <b>bold</b> thing</p><a href='#x' style='display:block'>Go</a><p style='margin-top:3000px'>Far below</p></main>"))
+        run("gate", self.d)
+        row = next(r for r in self.rows("look") if r.startswith("density"))
+        self.assertIn("6 lines", row)  # the bold word is part of its line, and what's below the fold isn't in view
+        self.assertIn("2 controls", row)
+        self.assertIn("was 4 lines", row)
+
+    def test_new_lines_are_listed_and_old_ones_are_not(self):
+        self.page(GOOD)
+        self.start()
+        self.page(GOOD.replace("</main>", "<p>A short <i>new</i> line</p></main>"))
+        run("gate", self.d)
+        report = sorted(self.d.glob("rounds/*/gate.md"))[-1].read_text()
+        self.assertIn("read each one out loud (1)", report)
+        self.assertIn("- A short new line", report)
+
+    def test_a_line_about_the_file_is_flagged(self):
+        self.gate(GOOD.replace("</main>", "<p>A 24-second tour of the map on a phone. It has no sound.</p></main>"))
+        self.assertTrue(any("describes the file" in r for r in self.rows("warn")))
+        self.page(GOOD.replace("</main>", "<p>Ride a line into another universe, then follow Spider-Man across.</p></main>"))
+        run("gate", self.d)
+        self.assertFalse(any("describes the file" in r for r in self.rows("warn")))
+
+    def test_submit_asks_a_person_about_crowding(self):
+        self.page(GOOD)
+        self.start()
+        run("gate", self.d)
+        gid = json.loads((self.d / "rounds/01/gate.json").read_text())["id"]
+        for f in ("brief.md", "maker.md"):
+            (self.d / "rounds/01" / f).write_text("A-01")
+        (self.d / "rounds/01/verifier.md").write_text(f"VERDICT: PASS\nGATE: {gid}\n\nA-01 answered")
+        self.edit("| in progress |  |", "| done | page |")
+        code, out = run("submit", self.d)
+        self.assertFalse(code, out)
+        self.assertIn("Ask them if the first screen is crowded", out)
+        self.assertIn("page@390x844", out)
+
     def test_low_contrast(self):
         self.assertIn("contrast:", self.gate(GOOD.replace("<p>Visit", "<p style='color:#999'>Visit"))[1])
 

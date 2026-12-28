@@ -46,6 +46,10 @@ function measure({ frame, fixed, pan }) {
   const modal = [...document.querySelectorAll('dialog')].filter(d => d.matches(':modal')).pop();
   const behind = e => !!modal && !modal.contains(e);
   const scrolled = new Map();
+  // Whole lines as a person reads them (inline pieces joined), and which of them are in view before anyone scrolls.
+  const lines = new Map(), inView = new Set();
+  const lineOf = el => { if (el instanceof SVGElement) return el.closest('text') || el;
+    let e = el; while (e.parentElement && /^(inline|contents)$/.test(getComputedStyle(e).display)) e = e.parentElement; return e; };
 
   const walker = document.createTreeWalker(document.body || document.documentElement, NodeFilter.SHOW_TEXT);
   for (let n; (n = walker.nextNode());) {
@@ -118,6 +122,9 @@ function measure({ frame, fixed, pan }) {
       }
     }
     texts.push(t);
+    const whole = lineOf(el), q = t.shown[0] || t.box, mid = (q[1] + q[3]) / 2;
+    lines.set(whole, (lines.has(whole) ? lines.get(whole) + ' ' : '') + s);
+    if (area(q) > 0 && mid >= 0 && mid <= H && q[0] < W && q[2] > 0) inView.add(whole);
   }
   // Text sitting on other text, compared line by line so a wrapped sentence doesn't collide with its own inline pieces.
   // Text scrolled out of its panel isn't on anything: across panels, only the parts in view are compared.
@@ -151,10 +158,14 @@ function measure({ frame, fixed, pan }) {
       return false; })
     .map(e => { const b = e.getBoundingClientRect(); return [label(e), (e.textContent || e.getAttribute('aria-label') || '').trim().slice(0, 40), Math.round(b.width), Math.round(b.height)]; })
     .filter(t => t[2] > 1 && t[3] > 1);
+  const controls = [...document.querySelectorAll('a[href],button,select,textarea,input:not([type=hidden]),[role=button]')].filter(e =>
+    e.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) && !behind(e)
+    && area(upFrom(e, /hidden|clip|auto|scroll/).map(boxOf).reduce(cut, cut(boxOf(e), [0, 0, W, H]))) > 1).length;
+  const first = { lines: inView.size, words: [...inView].reduce((n, e) => n + lines.get(e).split(/\s+/).length, 0), controls };
   let frameBox = null;
   if (frame) { const f = [...document.querySelectorAll(frame)].find(e => e.checkVisibility({ checkOpacity: true })); if (f) { const b = f.getBoundingClientRect(); frameBox = [b.width, b.height].map(Math.round); } }
   const seen = new Set();
-  return { texts, colors, fonts: Object.keys(fonts), frameBox, targets, surface: pan ? surface : null, issues: issues.filter(i => { const k = i.kind + i.el + i.text; return !seen.has(k) && seen.add(k); }) };
+  return { texts, colors, fonts: Object.keys(fonts), frameBox, targets, first, lines: [...new Set(lines.values())], surface: pan ? surface : null, issues: issues.filter(i => { const k = i.kind + i.el + i.text; return !seen.has(k) && seen.add(k); }) };
 }
 
 async function render(job) {

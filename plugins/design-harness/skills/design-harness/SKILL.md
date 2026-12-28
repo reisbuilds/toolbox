@@ -99,6 +99,8 @@ The gate measures. The Verifier judges. Neither replaces the other.
 
 **It checks:** contrast (approved pairs, and every piece of text as rendered), clipped, covered, overlapping or off-canvas text, sentences broken by layout, screens that don't match in size, minimum type size, small tap targets, missing images and script errors, fonts and colors outside the system, changes to anything the round doesn't touch, quotes, links and figures that aren't in `sources/`, banned and leftover words, unfilled placeholders at rollout, and the project doc itself.
 
+**It counts, and a person judges:** how much is on the first screen (lines, words, controls) beside the last version, and every new line of copy, listed in `gate.md` to be read out loud.
+
 **Register each deliverable** in `harness.json`:
 
 ```json
@@ -129,9 +131,10 @@ The gate measures. The Verifier judges. Neither replaces the other.
 They're often on a phone. In this order, and short:
 1. **What changed,** by ask ID
 2. **Gate and Verifier:** pass, or what's still open. Name anything unchecked or waived.
-3. **Conflicts or scope flags** that need their call
-4. **The Amplifier's one optional move**
-5. **One next step**
+3. **"Is this crowded?"** Ask it plainly, with the phone screen and the counts `submit` prints. If the counts went up, say so. Don't answer it for them.
+4. **Conflicts or scope flags** that need their call
+5. **The Amplifier's one optional move**
+6. **One next step**
 
 Show the work itself, not a description of it. Batch questions into one AskUserQuestion when they have clear options.
 

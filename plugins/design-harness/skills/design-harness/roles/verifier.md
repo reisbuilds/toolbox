@@ -10,6 +10,9 @@ Read `project.md` (never write to it), `brief.md`, `gate.md`, and the pack's Che
 3. **It still serves the Intent,** the direction that was chosen (see Decisions), and the original request behind these asks.
 4. **What the gate couldn't measure:** every row under "Look at these by eye" and "Could not be checked". Text over photos, for one.
 5. **Craft:** one focal point, real hierarchy, consistent system, facts and quotes true in context and not just present in a source, buildable in the tool it's meant for.
+6. **Crowding.** On the first screen, name the one thing people should notice. If you can't, or it takes a second look, say so and list what could go. The counts are in `gate.md` under density. The creative director makes the call, so report it even if you'd pass it.
+7. **Every small illustration shows one idea.** Say that idea in one short sentence. If it takes two, it's a should-fix.
+8. **Read every new line out loud,** as a visitor who knows nothing about the project. `gate.md` lists them; in text files, find them yourself. Flag any line that no person would say, or that describes the file instead of what's in it.
 
 Don't restate numbers from memory or estimate them. Contrast, sizes and counts come from `gate.md` or a script you ran.
 

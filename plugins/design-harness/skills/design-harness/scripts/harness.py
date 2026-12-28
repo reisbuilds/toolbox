@@ -37,6 +37,9 @@ COLS = ["ID", "Date", "From", "Their words", "Status", "Answered where", "Verifi
 BANNED = ["lorem ipsum", "leverage", "seamless", "synergy", "synergistic", "holistic", "scalable solution",
           "best-in-class", "cutting-edge", "game-changing", "elevate your", "unlock the power"]
 LEFTOVER = r"\b(TODO|TBD|FIXME|XXX)\b"
+# Wording that describes the file instead of telling a visitor what's in it.
+FILE_TALK = (r"\b(?:(?:has|with|there'?s|there is) no (?:sound|audio)|\d+[- ]second (?:\w+ )?(?:video|tour|version|demo|clip|animation|loop)"
+             r"|(?:this|the) (?:image|picture|screenshot|video|gif|animation|diagram|illustration) (?:above |below )?(?:shows|depicts|illustrates))\b")
 
 
 class Stop(Exception):
@@ -461,6 +464,46 @@ def check_copy(p, screens, rep):
             rep.add("pass", "copy", i, "quotes, links and wording check out against sources")
 
 
+def facts(screens):
+    """What a person meets on each screen: how much is in view before they scroll, and every line."""
+    return {s["name"]: {"first": s["first"], "lines": s["lines"]} for s in screens if "first" in s}
+
+
+def busy(f):
+    return ", ".join(f"{f[k]} {k if f[k] != 1 else k[:-1]}" for k in ("lines", "words", "controls"))
+
+
+def check_reading(p, screens, rep):
+    """Counts for the two things only a person can judge: is the first screen crowded, and does each new line sound human?
+    Returns the questions to put to the creative director, and the new lines to read out."""
+    f = p.round_dir / "before" / "facts.json"
+    old, touches, asks, fresh = json.loads(f.read_text()) if f.exists() else {}, p.state.get("touches", []), [], {}
+    ids = [d["id"] for d in p.deliverables if p.kind(d) == "page" and (d["id"] in touches or p.state["route"] in ("audit", "kickoff"))]
+    groups, was = {}, {}
+    for s in screens:
+        if s["id"] in ids and "first" in s:
+            groups.setdefault((s["id"], re.sub(r"-\d+$", "", s["name"])), []).append(s)
+    for name, v in old.items():
+        was.setdefault(name.split("@")[0], set()).update(plain(x) for x in v["lines"])
+    for (i, _), shots in groups.items():
+        s = max(shots, key=lambda x: x["first"]["words"] + x["first"]["lines"])  # a deck is judged by its busiest slide
+        now, then = s["first"], (old.get(s["name"]) or {}).get("first")
+        what = busy(now) + " in view before scrolling" + (f"; was {busy(then)}" if then and then != now else "; same as before" if then else "")
+        rep.add("look", "density", s["name"], what)
+        asks.append(f"{s['name']}: {what}")
+        for x in shots:
+            for line in x["lines"]:
+                if re.search(r"[A-Za-z]{2}", line) and plain(line) not in was.get(i, set()):
+                    fresh.setdefault(i, {}).setdefault(plain(line), line)
+    if p.state["route"] in ("audit", "kickoff"):
+        fresh = {}
+    for i in ids:
+        for x in dict.fromkeys(x for (d, _), shots in groups.items() if d == i for s in shots for x in s["lines"]):
+            if re.search(FILE_TALK, plain(x)):
+                rep.add("warn", "wording", i, f"describes the file, not what's in it: \"{x[:90]}\"")
+    return asks, {i: list(v.values()) for i, v in fresh.items()}
+
+
 def fingerprint(p, screens):
     """Changes whenever a deliverable, its local assets or the tokens change."""
     files, live = {p.dir / p.cfg.get("tokens", "tokens.json")}, []
@@ -503,6 +546,7 @@ def run_gate(p):
         check_screens(p, screens, tokens, rep)
         check_scope(p, rep)
     check_copy(p, screens, rep)
+    rep.density, rep.fresh = check_reading(p, screens, rep)
     rep.finish()
     rep.waive(p.cfg.get("waivers", []))
     gid = fingerprint(p, screens)
@@ -519,6 +563,8 @@ def write_report(p, rep, gid):
         if rows:
             out += [f"## {title} ({len(rows)})", "", "| Check | Where | What |", "|---|---|---|"]
             out += [f"| {r['check']} | {r['where']} | {r['what'].replace('|', '/')} |" for r in rows] + [""]
+    for i, lines in rep.fresh.items():
+        out += [f"## New lines in {i}: read each one out loud ({len(lines)})", ""] + [f"- {x}" for x in lines] + [""]
     p.round_dir.mkdir(parents=True, exist_ok=True)
     (p.round_dir / "gate.md").write_text("\n".join(out))
     (p.round_dir / "gate.json").write_text(json.dumps({"id": gid, "result": rep.result, "rows": rep.rows}, indent=1) + "\n")
@@ -586,7 +632,8 @@ def cmd_open(a):
     p.state = {"round": p.state["round"] + 1, "route": a.route, "asks": asks, "touches": touches, "status": "in progress",
                "intent": p.doc.intent_hash() if p.doc.locked else None}
     p.round_dir.mkdir(parents=True, exist_ok=True)
-    _, err = render(p, p.round_dir / "before")
+    screens, err = render(p, p.round_dir / "before")
+    (p.round_dir / "before" / "facts.json").write_text(json.dumps(facts(screens), ensure_ascii=False) + "\n")
     p.state["before"] = len(list((p.round_dir / "before").glob("*.png")))
     p.save_state()
     print(f"Round {p.state['round']} open: {p.round_dir}")
@@ -739,6 +786,8 @@ def cmd_submit(a):
     p.state["status"], p.state["gate"] = "in review", gid
     p.save_state()
     print(f"Round {p.state['round']} is in review (gate {gid}). Show the creative director, then wait.")
+    if rep.density:
+        print("Ask them if the first screen is crowded. Only a person can say:\n  " + "\n  ".join(rep.density))
 
 
 def cmd_lock(a):
