@@ -446,6 +446,19 @@ class Gate(Base):
     def test_a_label_cut_off_without_dots_still_fails(self):
         self.assertIn("clipped", self.gate(GOOD.replace("<button>", self.SHORT.format("clip")))[1])
 
+    # A panel opened part way down: its tabs stay put and a line of the list has slid beneath them.
+    PINNED = ("<div id='list' style='height:160px;overflow:auto;position:relative'><nav style='position:sticky;top:0;{}'>Block one tabs</nav>"
+              "<p style='margin:0'>Barbell press here</p><div style='height:600px'></div></div><script>document.getElementById('list').scrollTop = 22</script><button>")
+
+    def test_text_that_slid_under_pinned_tabs_is_not_an_overlap(self):
+        self.assertEqual(self.gate(GOOD.replace("<button>", self.PINNED.format("background:color-mix(in oklab, #fff 95%, transparent)")))[1], "")
+
+    def test_text_showing_through_pinned_tabs_still_fails(self):
+        self.assertIn("text-overlap", self.gate(GOOD.replace("<button>", self.PINNED.format("background:rgba(255,255,255,.5)")))[1])
+
+    def test_contrast_reads_newer_color_functions(self):
+        self.assertIn("contrast:", self.gate(GOOD.replace("<p>Visit", "<p style='color:oklch(0.8 0 0);background:oklab(1 0 0)'>Visit"))[1])
+
     def test_sentence_broken_by_flex(self):
         self.assertIn("broken-sentence", self.gate(GOOD.replace("<p>Visit", "<p style='display:flex'>Go <b>now</b> and visit"))[1])
 
