@@ -107,6 +107,8 @@ The gate measures. The Verifier judges. Neither replaces the other.
 
 - `source`: HTML, SVG, image, text file or `http://localhost…`, relative to the project folder. Export artifacts and Canva designs to files first.
 - `viewports` defaults to desktop and phone. `fixed: true` means nothing may fall outside the canvas (slides, posts, posters).
+- `pan`: a CSS selector for anything people drag or zoom (a map, a board), such as `"#map, #labels"`. Only what's in view is measured, so register the views that matter. What sits under a panel is listed for the eye, not failed.
+- An open modal dialog is measured on its own. Register the page behind it as a separate deliverable.
 - `states` + `advance` step through slides or steps with a key. `frame` is the element that must stay the same size in each.
 - `min_text_px` defaults to 12. Set it for how the piece is seen: about 24 on a 1920px slide, 28 on a 1080px post.
 - `text`: a file with the wording, for images.

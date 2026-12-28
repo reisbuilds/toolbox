@@ -222,7 +222,7 @@ def node(args_json, flag=None):
 def render(project, out):
     items = [{"id": d["id"], "target": project.target(d), "viewports": d.get("viewports", [[1440, 900], [390, 844]]),
               "states": d.get("states", 1), "advance": d.get("advance"), "frame": d.get("frame"),
-              "fixed": d.get("fixed", False), "settle": d.get("settle")}
+              "fixed": d.get("fixed", False), "pan": d.get("pan"), "settle": d.get("settle")}
              for d in project.deliverables if project.kind(d) == "page" and project.exists(d)]
     if out.exists():
         shutil.rmtree(out)
@@ -341,6 +341,13 @@ def check_screens(p, screens, tokens, rep):
             rep.add("fail", "contrast", name, f"{el} \"{t['text'][:50]}\" {fg} on {bg} is {t['ratio']}:1, needs {need}:1", (s["id"], el, fg, bg))
         if unknown:
             rep.add("look", "contrast", name, f"{unknown} piece(s) of text over a photo, gradient or shape; judge by eye")
+        moved = s.get("surface") or {}
+        if moved.get("under"):
+            rep.add("look", "layout", name, f"{moved['under']} label(s) on the movable surface sit under a panel or control; judge by eye")
+        if moved.get("tiny"):
+            rep.add("look", "tap target", name, f"{moved['tiny']} target(s) on the movable surface are under 24px at this zoom; can a finger still pick one?")
+        if moved.get("away"):
+            rep.add("look", "layout", name, f"{moved['away']} label(s) on the movable surface are out of view here and weren't measured")
         for el, text, bw, bh in s["targets"]:
             if d.get("fixed") or min(bw, bh) >= 44:
                 continue

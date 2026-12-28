@@ -264,6 +264,49 @@ class Gate(Base):
         run("gate", self.d)
         self.assertNotIn("covered", "".join(self.rows()))
 
+    MAP = ("<div id=win style='position:relative;width:300px;height:200px;overflow:hidden'><div id=map style='position:absolute;width:3000px;height:900px'>"
+           "<b style='position:absolute;left:20px;top:20px'>Home stop</b><b style='position:absolute;left:2000px;top:20px'>Far stop</b>{}</div></div>")
+
+    def test_a_map_people_drag_is_not_cut_off(self):
+        page = GOOD.replace("</main>", self.MAP.format("") + "</main>")
+        self.assertIn("clipped", self.gate(page)[1])
+        self.page(page, pan="#map")
+        run("gate", self.d)
+        self.assertEqual("".join(self.rows()), "")
+        self.assertTrue(any("1 label(s)" in r and "weren't measured" in r for r in self.rows("look")))
+
+    def test_faults_in_view_on_a_map_still_fail(self):
+        bad = "<b style='position:absolute;left:24px;top:22px'>Other stop</b><b style='position:absolute;left:20px;top:90px;color:#aaa'>Pale stop</b>"
+        fails = self.gate(GOOD.replace("</main>", self.MAP.format(bad) + "</main>"), pan="#map")[1]
+        self.assertIn("text-overlap", fails)
+        self.assertIn("contrast:", fails)
+
+    def test_small_stops_on_a_map_are_counted_not_failed(self):
+        stop = "<button style='position:absolute;left:90px;top:90px;min-height:0;height:12px;width:12px;padding:0'></button>"
+        self.assertEqual(self.gate(GOOD.replace("</main>", self.MAP.format(stop) + "</main>"), pan="#map")[1], "")
+        self.assertTrue(any("under 24px at this zoom" in r for r in self.rows("look")))
+
+    def test_a_label_under_a_panel_on_a_map_is_for_the_eye(self):
+        panel = "<div style='position:absolute;left:0;top:0;width:200px;height:60px;background:#fff'>Details</div>"
+        page = GOOD.replace("</main>", self.MAP.format("").replace("</div></div>", "</div>" + panel + "</div>") + "</main>")
+        self.assertEqual(self.gate(page, pan="#map")[1], "")
+        self.assertTrue(any("sit under a panel" in r for r in self.rows("look")))
+
+    def test_an_open_modal_is_measured_on_its_own(self):
+        dialog = "<p style='color:#ccc'>Behind</p><dialog id=d><p style='color:{}'>In front</p></dialog><script>d.showModal()</script></main>"
+        self.assertEqual(self.gate(GOOD.replace("</main>", dialog.format("#111")))[1], "")
+        self.page(GOOD.replace("</main>", dialog.format("#ccc")))
+        run("gate", self.d)
+        self.assertIn("In front", "".join(self.rows()))
+
+    def test_text_further_down_a_scrolling_panel_is_measured(self):
+        panel = "<div style='height:90px;overflow:auto'><div style='height:400px'>Top</div><p style='color:{}'>Last line</p></div><p>After it</p></main>"
+        self.assertEqual(self.gate(GOOD.replace("</main>", panel.format("#111")))[1], "")
+        self.assertFalse(any("contrast:" in r for r in self.rows("look")), self.rows("look"))
+        self.page(GOOD.replace("</main>", panel.format("#ccc")))
+        run("gate", self.d)
+        self.assertIn("Last line", "".join(self.rows()))
+
     def test_screen_reader_text_is_not_a_layout_fault(self):
         vh = "<span style='position:absolute;width:1px;height:1px;overflow:hidden;white-space:nowrap'>Copy link: <b>to this page</b></span>"
         self.assertEqual(self.gate(GOOD.replace("Copy link", "Copy link" + vh))[1], "")
