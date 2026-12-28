@@ -54,8 +54,9 @@ function measure({ frame, fixed, pan }) {
   const upFrom = (el, want) => { const out = []; for (let e = el; e && e !== document.body && e !== document.documentElement; e = e.parentElement) {
     const o = getComputedStyle(e); if (want.test(o.overflowX) || want.test(o.overflowY)) out.push(e); } return out; };
   // An open modal makes the page behind it inert. That page is its own screen, so only the modal is measured here.
-  const modal = [...document.querySelectorAll('dialog')].filter(d => d.matches(':modal')).pop();
-  const behind = e => !!modal && !modal.contains(e);
+  const native = [...document.querySelectorAll('dialog')].filter(d => d.matches(':modal')).pop();
+  const modals = native ? [native] : [...document.querySelectorAll('[data-harness-modal]')];
+  const behind = e => modals.length > 0 && !modals.some(d => d.contains(e));
   const scrolled = new Map();
   // Whole lines as a person reads them (inline pieces joined), and which of them are in view before anyone scrolls.
   const lines = new Map(), inView = new Set();
@@ -207,6 +208,10 @@ async function render(job) {
       if (s > 1) { await page.keyboard.press(it.advance || 'ArrowRight'); await page.waitForTimeout(120); }
       const name = `${it.id}@${w}x${h}` + ((it.states || 1) > 1 ? `-${String(s).padStart(2, '0')}` : ''), file = path.join(job.out, name + '.png');
       await page.screenshot({ path: file, fullPage: !it.fixed });
+      // Most apps build their own modals: a role=dialog that says so, or that stays touchable while the page is switched off. Noted before the next line switches everything on.
+      await page.evaluate(() => { const touch = e => getComputedStyle(e).pointerEvents !== 'none', off = !touch(document.body);
+        for (const d of document.querySelectorAll('[role=dialog],[role=alertdialog]'))
+          d.toggleAttribute('data-harness-modal', d.checkVisibility({ visibilityProperty: true }) && touch(d) && (off || d.getAttribute('aria-modal') === 'true')); });
       const probe = await page.addStyleTag({ content: '*{pointer-events:auto!important}' });
       const facts = await page.evaluate(measure, { frame: it.frame, fixed: !!it.fixed, pan: it.pan });
       await probe.evaluate(n => n.remove());

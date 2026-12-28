@@ -381,6 +381,21 @@ class Gate(Base):
     def test_clipped_text(self):
         self.assertIn("clipped", self.gate(GOOD.replace("<h1>", "<h1 style='height:12px;overflow:hidden'>"))[1])
 
+    def test_a_dialog_the_app_built_is_measured_on_its_own(self):
+        page = ("<p style='color:#ccc'>Behind</p></main><div style='position:fixed;inset:0;background:{}'></div>"
+                "<div role=dialog {} style='position:fixed;top:0;left:0;background:#fff;pointer-events:auto'><p style='color:{}'>In front</p></div>")
+        fails = lambda html: (self.page(html), run("gate", self.d), "\n".join(self.rows()))[2]
+        html = lambda says, color, style="<style>", dim="none": GOOD.replace("<style>", style, 1).replace("</main>", page.format(dim, says, color))
+        self.assertEqual(self.gate(GOOD)[1], "")
+        for style, says in (("<style>body{pointer-events:none}", ""), ("<style>", "aria-modal=true")):
+            self.assertEqual(fails(html(says, "#111", style, "rgba(0,0,0,.8)")), "")
+            front = fails(html(says, "#ccc", style))
+            self.assertIn("In front", front)
+            self.assertNotIn("Behind", front)
+        # A panel that leaves the page in use doesn't excuse what's behind it, and neither does a dialog that's closed.
+        self.assertIn("Behind", fails(html("", "#111")))
+        self.assertIn("Behind", fails(html("aria-modal=true hidden", "#111").replace("position:fixed;top", "display:none;position:fixed;top")))
+
     def test_text_covered_by_a_panel_but_not_by_a_dialog(self):
         panel = "<div {}style='position:fixed;top:0;left:0;width:200px;height:90px;background:#fff'></div></main>"
         self.assertIn("covered", self.gate(GOOD.replace("</main>", panel.format("")))[1])
