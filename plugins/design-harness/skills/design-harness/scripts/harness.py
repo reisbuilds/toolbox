@@ -451,7 +451,9 @@ def check_copy(p, screens, rep):
             if len(q.split()) >= 4 and plain(q).strip(" .,!?") not in sources:
                 rep.add("fail", "copy", i, f"quote not found in sources: \"{q[:80]}\"")
         for u in set(re.findall(r"\b(?:https?://)?(?:www\.)?((?:[a-z0-9-]+\.)+(?:com|org|net|io|co|ai|app|dev|edu|gov|us)(?:/[\w./#?=&%-]*)?)", body, re.I)):
-            if plain(u).rstrip("/.") not in sources:
+            if re.fullmatch(r"example\.(?:com|org|net)", u, re.I) and not re.search(rf"(?<![\w@-]){re.escape(u)}", body, re.I):   # only ever after an @
+                rep.add("look", "copy", i, f"sample email address at {u}: fine as something a made-up person typed, wrong as a real contact")
+            elif plain(u).rstrip("/.") not in sources:
                 rep.add("fail", "copy", i, f"link not found in sources: {u}")
         for n in sorted(set(re.findall(r"\b\d[\d,.]*\s?(?:%|percent\b|x\b)|\$\s?\d[\d,.]*\w?", body))):
             if plain(n) not in sources:

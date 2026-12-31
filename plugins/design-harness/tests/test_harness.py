@@ -516,6 +516,12 @@ class Gate(Base):
         for w in ("quote not found", "seamless", "TODO", "example.com/fake"):
             self.assertIn(w, fails)
 
+    def test_sample_email_is_for_the_eye_and_a_link_still_fails(self):
+        self.assertNotIn("example.net", self.gate(GOOD.replace("Visit", "Sent to maya@example.net. Visit"))[1])
+        self.assertIn("sample email address at example.net", (self.d / "rounds/01/gate.md").read_text())
+        for real in ("Go to example.net.", "Go to www.example.net.", "Sent to maya@example.net. Or go to example.net", "Write to hi@realgym.net"):
+            self.setUp(); self.assertIn(".net", self.gate(GOOD.replace("Visit", real + " Visit"))[1], real)
+
     def test_slides_must_share_a_size(self):
         deck = """<!doctype html><style>body{margin:0}.s{display:none;height:600px;background:#fff}.s.on{display:block}.s.lead{height:200px}p{font-size:30px;margin:40px}</style>
         <div class="s lead on"><p>One</p></div><div class=s><p>Two</p></div><div class=s><p>Three</p></div>
