@@ -1,6 +1,6 @@
 """Run: python3 plugins/design-harness/tests/run.py   (in parallel; or use unittest discover)
 Browser tests are skipped, visibly, where Playwright isn't available."""
-import contextlib, importlib.util, io, json, re, subprocess, tempfile, unittest
+import contextlib, importlib.util, io, json, re, struct, subprocess, tempfile, unittest
 from pathlib import Path
 
 SKILL = Path(__file__).resolve().parent.parent / "skills" / "design-harness"
@@ -510,6 +510,22 @@ class Gate(Base):
         fails = self.gate(GOOD + "<img src='gone.png' width=20 height=20><script>nope()</script>")[1]
         self.assertIn("missing image", fails)
         self.assertIn("script error", fails)
+
+    def test_what_changed_is_on_a_few_pictures(self):
+        self.gate(GOOD + "<div style='height:4000px'></div>")
+        sheets = sorted((self.d / "rounds/01/after/sheets").glob("*.png"))
+        self.assertTrue(1 <= len(sheets) <= 4, sheets)
+        for f in sheets:
+            w, h = struct.unpack(">II", f.read_bytes()[16:24])
+            self.assertLessEqual(max(w, h), 1560)
+        self.assertIn("See what changed", (self.d / "rounds/01/gate.md").read_text())
+
+    def test_screens_keep_their_order_when_taken_side_by_side(self):
+        for i in range(7):
+            self.page(GOOD, id=f"p{i}", viewports=[[390, 844], [800, 600]], settle=(7 - i) * 60)
+        screens, err = H.render(H.Project(str(self.d)), self.d / "out")
+        self.assertIsNone(err)
+        self.assertEqual([s["name"] for s in screens if s["id"].startswith("p") and s["id"] != "page"], [f"p{i}@{v}" for i in range(7) for v in ("390x844", "800x600")])
 
     def test_a_picture_that_waits_to_be_scrolled_to_is_loaded_first(self):
         self.assertIn("missing image", self.gate(GOOD + "<div style='height:20000px'></div><img loading=lazy src='gone.png' width=20 height=20>")[1])

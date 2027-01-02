@@ -262,7 +262,7 @@ def plain(s):
 
 class Report:
     def __init__(self):
-        self.rows = []
+        self.rows, self.changed, self.sheets = [], {}, []
 
     def add(self, level, check, where, what, key=None):
         """Rows sharing a key are the same problem seen on several screens; they merge into one."""
@@ -418,6 +418,7 @@ def check_scope(p, rep):
         note = f"{r['changed']}% of pixels changed" + (f" ({r['note']})" if r.get("note") else "")
         if inside:
             rep.add("look", "scope", b.name, note)
+            rep.changed[b.name] = r["changed"] > 0.1
         elif r["changed"] > 0.1:
             rep.add("fail", "scope", b.name, f"{note}, but this round doesn't touch it")
 
@@ -552,14 +553,34 @@ def run_gate(p):
     rep.finish()
     rep.waive(p.cfg.get("waivers", []))
     gid = fingerprint(p, screens)
+    rep.sheets = [] if err else make_sheets(p, rep)
     write_report(p, rep, gid)
     return rep, gid
+
+
+def make_sheets(p, rep):
+    """What this round may change, on as few pictures as possible, each beside how it was. Agents look at these first."""
+    shots, after = [], p.round_dir / "after"
+    for f in sorted(after.glob("*.png"), key=lambda f: (f.stem.split("@")[-1], f.stem)):
+        if re.split(r"[@.]", f.name)[0] not in p.state.get("touches", []):
+            continue
+        was = p.round_dir / "before" / f.name
+        if was.exists() and not rep.changed.get(f.name):
+            continue
+        shots += [{"file": str(was), "label": f"BEFORE {f.stem}"}] if was.exists() else []
+        shots.append({"file": str(f), "label": f.stem})
+    if not shots:
+        return []
+    made, err = node({"out": str(after / "sheets"), "shots": shots}, "--sheets")
+    return [] if err else [Path(m).name for m in made]
 
 
 def write_report(p, rep, gid):
     names = {"fail": "Must fix", "unchecked": "Could not be checked (this is not a pass)", "look": "Look at these by eye",
              "warn": "Worth a look", "waived": "Waived", "pass": "Passed"}
     out = [f"# Gate: {rep.result}", "", f"Gate ID: {gid} · round {p.state['round']} · {p.state['route']} · {today()}", ""]
+    if rep.sheets:
+        out += [f"**See what changed:** {len(rep.sheets)} picture{'s' * (len(rep.sheets) > 1)} in `after/sheets/` ({', '.join(rep.sheets)}). Open a single render only for a closer look.", ""]
     for lv, title in names.items():
         rows = [r for r in rep.rows if r["level"] == lv]
         if rows:
@@ -727,6 +748,8 @@ def cmd_gate(a):
     rep, gid = run_gate(p)
     show(rep, gid)
     print(f"Full report: {p.round_dir / 'gate.md'}")
+    if rep.sheets:
+        print(f"See what changed: {p.round_dir / 'after' / 'sheets'} ({len(rep.sheets)})")
     return {"PASS": 0, "FAIL": 1, "INCOMPLETE": 2}[rep.result]
 
 

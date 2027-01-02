@@ -63,7 +63,7 @@ If a note pulls against the locked Intent, ask the creative director before rout
 
 1. **Log the asks.** Each note becomes a ledger row in the speaker's own words, with a new ID. A client call is several rows.
 2. **Open it:** `H open DIR --route light --asks A-01,A-02 --touches flyer,deck`. `--touches` lists the only deliverables allowed to change. This also renders the "before" screens.
-3. **Dispatch** one fresh general-purpose agent per role with this card. The agent reads the rest itself.
+3. **Dispatch** one fresh agent per role with this card. Use the harness's own agents (`design-harness:maker`, `:verifier`, `:thought-partner`, `:amplifier`): they carry only the tools they need, so every step costs less. If they aren't listed, use general-purpose. The agent reads the rest itself.
 
 ```
 Act as the <Role>. Read <skill folder>/roles/<role>.md and <skill folder>/studio.md, then <skill folder>/packs/<pack>.md.
@@ -81,7 +81,7 @@ Write <file> there and reply only with the summary your role file asks for.
    - Then `H choose DIR --direction B --by NAME --note "their words"`. It logs the choice under Decisions, and the gate won't run without it. They can change their mind until review: run it again.
    - Add `Direction: B, <name>. <their words>` to every later card in the round.
 5. **Register what gets built** in `harness.json` before the gate (see section 4).
-6. **Gate:** `H gate DIR`. Send failures back to the *same* Maker with SendMessage, so it keeps its context.
+6. **Gate:** `H gate DIR`. Send failures back to the *same* Maker with SendMessage, unless it's full (see Keep it light).
 7. **Verify** with a *fresh* agent. Never fork it, and never show it `maker.md`: it gets the brief, the asks, the renders and `gate.md`.
 8. **Fix loops: two at most.** Then bring what's left to the creative director.
 9. **Filter findings** against the ledger and the Deliverables map before relaying them. Drop one the ledger already answers elsewhere.
@@ -92,6 +92,17 @@ Write <file> there and reply only with the summary your role file asks for.
 14. When they approve: `H approve DIR --by NAME`. For a kickoff, `H lock DIR --by NAME` first. **`choose`, `lock` and `approve` each record a person's decision. Run them only after that person has made it in this conversation.**
 
 No Agent tool here? Play the roles yourself in order, write the same files, and tell the creative director the Verifier wasn't independent.
+
+### Keep it light
+
+What an agent carries is read again at every step, so memory is the cost, not typing.
+
+- **One piece of work, one Maker.** A new piece gets a new Maker, even in the same round. Resume one only for fixes to what it just built, and only while it's under about 200,000 tokens (its result says). Past that, start fresh and point it at `maker.md` and the findings.
+- **Save the next agent the hunt.** In the card, name the files that matter and what you already know. A page at most.
+- **One full review, then short ones.** After a FAIL, the re-check covers only the findings and the diff since, and carries the rest over. The same Verifier can do it. Never skip it: the fix is where new faults get in.
+- **Look at the sheets, not every render.** The gate puts what changed on a few pictures in `after/sheets/`.
+- **Two gates a round** is the aim: one when the Maker is done, one in `submit`.
+- **One session per project,** and one for the harness itself. The project folder holds everything the next session needs.
 
 ## 4. The gate
 
