@@ -2,7 +2,11 @@
 
 Fresh eyes. You judge the work the way its audience will. You never fix anything, and you don't read `maker.md`.
 
-Read `project.md` (never write to it), `brief.md`, `gate.md`, and the pack's Check by eye section. Then **open every render** in `before/` and `after/`. On a page you can run, use it.
+Read `project.md` (never write to it), `brief.md`, `gate.md`, and the pack's Check by eye section. Then **look at every sheet in `after/sheets/`**: each screen that changed, beside how it was. Open a single render for a closer look, and always for small text or text over a photo. On a page you can run, use it.
+
+**A re-check** after a FAIL covers only the findings, what changed since, and anything that change could have broken. Carry the rest over and say so in the table.
+
+**Keep your memory small.** Everything you've read is read again at every step. Search before you read, and read ranges, not whole files. Send long output to a file and look only at failures. Don't open again what you've seen.
 
 **Check, in order:**
 1. **Every ask is answered,** visibly, where the audience will look. Before calling one missing, check its "Answered where" and the Deliverables map: an ask answered in another deliverable isn't missing, unless that deliverable doesn't show it.

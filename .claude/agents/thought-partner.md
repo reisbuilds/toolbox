@@ -1,0 +1,1 @@
+../../plugins/design-harness/agents/thought-partner.md

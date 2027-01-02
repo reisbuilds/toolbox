@@ -1,6 +1,6 @@
 """Run: python3 plugins/design-harness/tests/run.py   (in parallel; or use unittest discover)
 Browser tests are skipped, visibly, where Playwright isn't available."""
-import contextlib, importlib.util, io, json, re, subprocess, tempfile, unittest
+import contextlib, importlib.util, io, json, re, struct, subprocess, tempfile, unittest
 from pathlib import Path
 
 SKILL = Path(__file__).resolve().parent.parent / "skills" / "design-harness"
@@ -381,6 +381,21 @@ class Gate(Base):
     def test_clipped_text(self):
         self.assertIn("clipped", self.gate(GOOD.replace("<h1>", "<h1 style='height:12px;overflow:hidden'>"))[1])
 
+    def test_a_dialog_the_app_built_is_measured_on_its_own(self):
+        page = ("<p style='color:#ccc'>Behind</p></main><div style='position:fixed;inset:0;background:{}'></div>"
+                "<div role=dialog {} style='position:fixed;top:0;left:0;background:#fff;pointer-events:auto'><p style='color:{}'>In front</p></div>")
+        fails = lambda html: (self.page(html), run("gate", self.d), "\n".join(self.rows()))[2]
+        html = lambda says, color, style="<style>", dim="none": GOOD.replace("<style>", style, 1).replace("</main>", page.format(dim, says, color))
+        self.assertEqual(self.gate(GOOD)[1], "")
+        for style, says in (("<style>body{pointer-events:none}", ""), ("<style>", "aria-modal=true")):
+            self.assertEqual(fails(html(says, "#111", style, "rgba(0,0,0,.8)")), "")
+            front = fails(html(says, "#ccc", style))
+            self.assertIn("In front", front)
+            self.assertNotIn("Behind", front)
+        # A panel that leaves the page in use doesn't excuse what's behind it, and neither does a dialog that's closed.
+        self.assertIn("Behind", fails(html("", "#111")))
+        self.assertIn("Behind", fails(html("aria-modal=true hidden", "#111").replace("position:fixed;top", "display:none;position:fixed;top")))
+
     def test_text_covered_by_a_panel_but_not_by_a_dialog(self):
         panel = "<div {}style='position:fixed;top:0;left:0;width:200px;height:90px;background:#fff'></div></main>"
         self.assertIn("covered", self.gate(GOOD.replace("</main>", panel.format("")))[1])
@@ -438,6 +453,47 @@ class Gate(Base):
     def test_overlapping_text(self):
         self.assertIn("text-overlap", self.gate(GOOD.replace("<p>Visit", "<p style='position:absolute;top:30px;left:30px;font-size:30px'>Visit"))[1])
 
+    SHORT = "<div style='display:flex;gap:8px'><span style='width:70px;overflow:hidden;white-space:nowrap;text-overflow:{}'>Treadmill (Distance)</span><span>0/1</span></div><button>"
+
+    def test_a_shortened_label_is_not_an_overlap(self):
+        self.assertEqual(self.gate(GOOD.replace("<button>", self.SHORT.format("ellipsis")))[1], "")
+
+    def test_a_label_cut_off_without_dots_still_fails(self):
+        self.assertIn("clipped", self.gate(GOOD.replace("<button>", self.SHORT.format("clip")))[1])
+
+    # A panel opened part way down: its tabs stay put and a line of the list has slid beneath them.
+    PINNED = ("<div id='list' style='height:160px;overflow:auto;position:relative'><nav style='position:sticky;top:0;{}'>Block one tabs</nav>"
+              "<p style='margin:0'>Barbell press here</p><div style='height:600px'></div></div><script>document.getElementById('list').scrollTop = 22</script><button>")
+
+    def test_text_that_slid_under_pinned_tabs_is_not_an_overlap(self):
+        self.assertEqual(self.gate(GOOD.replace("<button>", self.PINNED.format("background:color-mix(in oklab, #fff 95%, transparent)")))[1], "")
+
+    def test_text_showing_through_pinned_tabs_still_fails(self):
+        self.assertIn("text-overlap", self.gate(GOOD.replace("<button>", self.PINNED.format("background:rgba(255,255,255,.5)")))[1])
+
+    # A sheet lying over the end of a list that can still be scrolled out from under it.
+    SHEET = ("<div style='position:relative;height:260px'><div style='height:260px;overflow:auto'><p style='margin:0'>First line</p><div style='height:156px'></div>"
+             "<p style='margin:0'>Dumbbell curl here</p><div style='height:300px'></div></div>"
+             "<div style='position:absolute;left:0;right:0;bottom:0;height:80px;{}'><span>Log your set</span></div></div><button>")
+
+    def test_text_under_a_solid_sheet_is_not_an_overlap(self):
+        self.assertEqual(self.gate(GOOD.replace("<button>", self.SHEET.format("background:#fff")))[1], "")
+
+    def test_text_showing_through_a_sheet_still_fails(self):
+        self.assertIn("text-overlap", self.gate(GOOD.replace("<button>", self.SHEET.format("")))[1])
+
+    def test_text_stuck_under_a_sheet_still_fails(self):
+        page = GOOD.replace("<button>", self.SHEET.format("background:#fff").replace("overflow:auto", "overflow:hidden").replace("<div style='height:300px'></div>", ""))
+        self.assertIn("covered", self.gate(page)[1])
+
+    def test_a_button_with_a_bigger_tap_area_does_not_cover_its_own_label(self):
+        page = GOOD.replace("<style>", "<style>.big{position:relative;background:#fff;color:#111}.big::after{content:'';position:absolute;inset:-6px}", 1)
+        self.assertIn(".big", page)
+        self.assertEqual(self.gate(page.replace("<button>", "<div style='padding:12px'><button class='big'><span>Barbell press</span></button></div><button>"))[1], "")
+
+    def test_contrast_reads_newer_color_functions(self):
+        self.assertIn("contrast:", self.gate(GOOD.replace("<p>Visit", "<p style='color:oklch(0.8 0 0);background:oklab(1 0 0)'>Visit"))[1])
+
     def test_sentence_broken_by_flex(self):
         self.assertIn("broken-sentence", self.gate(GOOD.replace("<p>Visit", "<p style='display:flex'>Go <b>now</b> and visit"))[1])
 
@@ -455,10 +511,35 @@ class Gate(Base):
         self.assertIn("missing image", fails)
         self.assertIn("script error", fails)
 
+    def test_what_changed_is_on_a_few_pictures(self):
+        self.gate(GOOD + "<div style='height:4000px'></div>")
+        sheets = sorted((self.d / "rounds/01/after/sheets").glob("*.png"))
+        self.assertTrue(1 <= len(sheets) <= 4, sheets)
+        for f in sheets:
+            w, h = struct.unpack(">II", f.read_bytes()[16:24])
+            self.assertLessEqual(max(w, h), 1560)
+        self.assertIn("See what changed", (self.d / "rounds/01/gate.md").read_text())
+
+    def test_screens_keep_their_order_when_taken_side_by_side(self):
+        for i in range(7):
+            self.page(GOOD, id=f"p{i}", viewports=[[390, 844], [800, 600]], settle=(7 - i) * 60)
+        screens, err = H.render(H.Project(str(self.d)), self.d / "out")
+        self.assertIsNone(err)
+        self.assertEqual([s["name"] for s in screens if s["id"].startswith("p") and s["id"] != "page"], [f"p{i}@{v}" for i in range(7) for v in ("390x844", "800x600")])
+
+    def test_a_picture_that_waits_to_be_scrolled_to_is_loaded_first(self):
+        self.assertIn("missing image", self.gate(GOOD + "<div style='height:20000px'></div><img loading=lazy src='gone.png' width=20 height=20>")[1])
+
     def test_invented_quote_link_and_wording(self):
         fails = self.gate(GOOD.replace("Visit example.org/join", "“This changed everything for our family” Seamless. TODO. example.com/fake"))[1]
         for w in ("quote not found", "seamless", "TODO", "example.com/fake"):
             self.assertIn(w, fails)
+
+    def test_sample_email_is_for_the_eye_and_a_link_still_fails(self):
+        self.assertNotIn("example.net", self.gate(GOOD.replace("Visit", "Sent to maya@example.net. Visit"))[1])
+        self.assertIn("sample email address at example.net", (self.d / "rounds/01/gate.md").read_text())
+        for real in ("Go to example.net.", "Go to www.example.net.", "Sent to maya@example.net. Or go to example.net", "Write to hi@realshop.net"):
+            self.setUp(); self.assertIn(".net", self.gate(GOOD.replace("Visit", real + " Visit"))[1], real)
 
     def test_slides_must_share_a_size(self):
         deck = """<!doctype html><style>body{margin:0}.s{display:none;height:600px;background:#fff}.s.on{display:block}.s.lead{height:200px}p{font-size:30px;margin:40px}</style>
