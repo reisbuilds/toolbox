@@ -511,6 +511,9 @@ class Gate(Base):
         self.assertIn("missing image", fails)
         self.assertIn("script error", fails)
 
+    def test_a_picture_that_waits_to_be_scrolled_to_is_loaded_first(self):
+        self.assertIn("missing image", self.gate(GOOD + "<div style='height:20000px'></div><img loading=lazy src='gone.png' width=20 height=20>")[1])
+
     def test_invented_quote_link_and_wording(self):
         fails = self.gate(GOOD.replace("Visit example.org/join", "“This changed everything for our family” Seamless. TODO. example.com/fake"))[1]
         for w in ("quote not found", "seamless", "TODO", "example.com/fake"):

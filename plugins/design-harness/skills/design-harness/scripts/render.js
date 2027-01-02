@@ -202,6 +202,9 @@ async function render(job) {
     try { await page.goto(url, { waitUntil: 'load', timeout: 30000 }); }
     catch (e) { screens.push({ id: it.id, name: `${it.id}@${w}x${h}`, fatal: String(e).split('\n')[0] }); await page.close(); continue; }
     await page.addStyleTag({ content: '*,*::before,*::after{transition:none!important;animation:none!important;caret-color:transparent!important}' }).catch(() => {});
+    // Pictures that wait to be scrolled to would be in one photo and missing from the next: ask for them now, and wait.
+    await page.evaluate(() => { const late = [...document.querySelectorAll('img[loading=lazy]')].map(i => { i.loading = 'eager'; return i.decode().catch(() => {}); });
+      return Promise.race([Promise.all(late), new Promise(r => setTimeout(r, 8000))]); });
     await page.evaluate(() => document.fonts && Promise.race([document.fonts.ready, new Promise(r => setTimeout(r, 5000))]));
     await page.waitForTimeout(it.settle || 150);
     for (let s = 1; s <= (it.states || 1); s++) {
