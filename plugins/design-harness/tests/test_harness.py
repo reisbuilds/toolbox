@@ -538,7 +538,7 @@ class Gate(Base):
     def test_sample_email_is_for_the_eye_and_a_link_still_fails(self):
         self.assertNotIn("example.net", self.gate(GOOD.replace("Visit", "Sent to maya@example.net. Visit"))[1])
         self.assertIn("sample email address at example.net", (self.d / "rounds/01/gate.md").read_text())
-        for real in ("Go to example.net.", "Go to www.example.net.", "Sent to maya@example.net. Or go to example.net", "Write to hi@realgym.net"):
+        for real in ("Go to example.net.", "Go to www.example.net.", "Sent to maya@example.net. Or go to example.net", "Write to hi@realshop.net"):
             self.setUp(); self.assertIn(".net", self.gate(GOOD.replace("Visit", real + " Visit"))[1], real)
 
     def test_slides_must_share_a_size(self):
